@@ -40,6 +40,8 @@ type Server struct {
 	// OTP, when set, is the one-time PIN KasAuth requires as session_2fa.
 	OTP string
 	// FloodDelay is the KasFloodDelay every response reports (default "0.01").
+	// Keep it above zero: the client reads "0" as no delay reported and
+	// waits its 2 s default after every call.
 	FloodDelay string
 
 	AuthCalls atomic.Int64

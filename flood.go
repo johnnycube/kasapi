@@ -15,6 +15,7 @@ import (
 // defaultFloodDelay is the delay assumed when KAS reports none: on a response
 // without KasFloodDelay, after a fault and after the KasAuth handshake. A
 // fault or a token does not exempt the next request from flood protection.
+// A reported delay of 0 counts as none: KAS is not trusted to waive the wait.
 const defaultFloodDelay = 2 * time.Second
 
 func (c *Client) waitForFloodWindowLocked(ctx context.Context) error {

@@ -40,6 +40,8 @@ The client is one layer over the raw API, with typed services on top:
   elapse before the next request. The client honors it, serializes calls, and
   retries `flood_protection` faults with bounded backoff. A fault and the
   `KasAuth` handshake report no delay, so the client waits 2 s after them.
+  A response that reports `0`, or no delay at all, gets the same 2 s — a
+  missing or zero value is read as "unknown", never as "no wait".
   Large batches apply slowly by design — that is the API's constraint, not
   the client's.
 - **`Client.Exec`.** One entry point that runs any KAS action with raw
@@ -583,7 +585,9 @@ handling, and every `kascli` command. `kasapitest` provides an in-process
 fake KAS server for use in downstream tests without credentials; it answers
 in the layout of a real response, request echo included. Set `Server.OTP` to
 make it require a one-time PIN and `Server.FloodDelay` to change the delay
-it reports.
+it reports. Keep `FloodDelay` above zero: `"0"` makes the client fall back to
+its 2 s default after every call, which turns a sub-second test into minutes.
+The default `"0.01"` is what fast tests want.
 
 ## Extending
 

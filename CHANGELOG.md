@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Documentation:
+
+- A `KasFloodDelay` of `0` is treated like a missing one: the client waits
+  its 2 s default. `kasapitest.Server.FloodDelay` notes that `"0"` therefore
+  slows tests down instead of speeding them up.
+
 ## v0.7.0 — 2026-11-29
 
 Additive; v0.6.0 code compiles unchanged. Two fixes change which error a
