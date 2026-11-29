@@ -46,8 +46,9 @@ func listItems(ret any) []map[string]any {
 // prerequisite (kas_login_not_found, email_domain_doesnt_exist,
 // filter_doesnt_exist, ...) are deliberately not here: the object may well
 // exist, and a consumer that drops state on ErrNotFound must not be misled.
+// For the same reason zone_not_found is ErrZoneNotFound, not a member here.
 var notFoundCodes = map[string]bool{
-	"record_id_not_found": true, "zone_not_found": true,
+	"record_id_not_found":        true,
 	"domain_not_found_in_kas":    true,
 	"subdomain_not_found_in_kas": true, "subdomain_not_found": true,
 	// KAS sends both spellings.
@@ -69,6 +70,18 @@ var notFoundCodes = map[string]bool{
 func isNotFound(err error) bool {
 	var apiErr *APIError
 	return errors.As(err, &apiErr) && notFoundCodes[apiErr.Code]
+}
+
+// asSentinel maps a fault naming a missing object or zone to ErrNotFound or
+// ErrZoneNotFound, and returns any other error unchanged.
+func asSentinel(err error) error {
+	switch {
+	case errors.Is(err, ErrZoneNotFound):
+		return ErrZoneNotFound
+	case isNotFound(err):
+		return ErrNotFound
+	}
+	return err
 }
 
 // isEmptyList reports whether err is the "empty_list" fault.
@@ -95,14 +108,15 @@ func (c *Client) list(ctx context.Context, action string, params map[string]any)
 	return listItems(ret), nil
 }
 
-// getOne runs a filtered get_* action; a missing object is ErrNotFound.
+// getOne runs a filtered get_* action; a missing object is ErrNotFound, a
+// missing zone ErrZoneNotFound.
 func (c *Client) getOne(ctx context.Context, action string, params map[string]any) ([]map[string]any, error) {
 	ret, err := c.Exec(ctx, action, params)
 	if err != nil {
-		if isNotFound(err) || isEmptyList(err) {
+		if isEmptyList(err) {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		return nil, asSentinel(err)
 	}
 	items := listItems(ret)
 	if len(items) == 0 {
@@ -114,22 +128,17 @@ func (c *Client) getOne(ctx context.Context, action string, params map[string]an
 // update runs an update_* action; "nothing_to_do" is success.
 func (c *Client) update(ctx context.Context, action string, params map[string]any) error {
 	_, err := c.Exec(ctx, action, params)
-	switch {
-	case err == nil, isNothingToDo(err):
+	if err == nil || isNothingToDo(err) {
 		return nil
-	case isNotFound(err):
-		return ErrNotFound
 	}
-	return err
+	return asSentinel(err)
 }
 
-// remove runs a delete_* action; a missing object is ErrNotFound.
+// remove runs a delete_* action; a missing object is ErrNotFound, a missing
+// zone ErrZoneNotFound.
 func (c *Client) remove(ctx context.Context, action string, params map[string]any) error {
 	_, err := c.Exec(ctx, action, params)
-	if err != nil && isNotFound(err) {
-		return ErrNotFound
-	}
-	return err
+	return asSentinel(err)
 }
 
 // createdID returns the identifier an add_* action reports, or "".

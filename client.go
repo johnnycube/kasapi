@@ -9,9 +9,12 @@
 // Client.Exec runs any KAS action with raw parameters; the typed services
 // are thin wrappers over it.
 //
-// Errors: a KAS fault is an *APIError; a missing object is ErrNotFound. Errors
-// the package creates start with "kasapi: ". Service methods wrap them with
-// the operation as context, e.g. "listing domains: kasapi: zone_not_found".
+// Errors: a KAS fault is an *APIError; a missing object is ErrNotFound, a
+// missing DNS zone ErrZoneNotFound. errors.Is also matches an *APIError
+// against ErrNotFound, ErrZoneNotFound, ErrFloodProtection and ErrSession, so
+// a raw fault from Exec classifies the same way. Errors the package creates
+// start with "kasapi: ". Service methods wrap them with the operation as
+// context, e.g. `listing DNS records for "example.com": kasapi: zone_not_found`.
 //
 // Unofficial: not affiliated with all-inkl.com (Neue Medien Münnich GmbH).
 package kasapi
@@ -49,8 +52,49 @@ type APIError struct {
 
 func (e *APIError) Error() string { return "kasapi: " + e.Code }
 
-// ErrNotFound is returned by typed services when an object does not exist.
-var ErrNotFound = errors.New("kasapi: not found")
+// Is reports whether the fault belongs to the class of target: ErrNotFound for
+// the codes that name a missing object, ErrZoneNotFound for zone_not_found,
+// ErrFloodProtection for flood_protection and ErrSession for a session the
+// API rejected. It makes errors.Is work on the *APIError Exec returns.
+func (e *APIError) Is(target error) bool {
+	switch target {
+	case ErrNotFound:
+		return notFoundCodes[e.Code]
+	case ErrZoneNotFound:
+		return e.Code == zoneNotFoundCode
+	case ErrFloodProtection:
+		return e.Code == floodProtectionCode
+	case ErrSession:
+		return isSessionError(e.Code)
+	}
+	return false
+}
+
+var (
+	// ErrNotFound is returned by typed services when an object does not exist.
+	// Consumers may drop the object from their state on it.
+	ErrNotFound = errors.New("kasapi: not found")
+
+	// ErrZoneNotFound is returned by the DNS service when KAS does not host the
+	// zone for the login. It is deliberately not ErrNotFound: a wrong zone or
+	// account says nothing about the records in it, and a consumer that drops
+	// state on ErrNotFound would otherwise forget every record of the zone.
+	ErrZoneNotFound = errors.New("kasapi: zone not found")
+
+	// ErrFloodProtection matches the flood_protection fault, which Exec
+	// returns once its bounded retries are spent.
+	ErrFloodProtection = errors.New("kasapi: flood protection")
+
+	// ErrSession matches the faults by which the API rejects a session token.
+	// Exec renews the session once; the error surfaces when the renewed
+	// session is rejected as well.
+	ErrSession = errors.New("kasapi: session rejected")
+)
+
+const (
+	zoneNotFoundCode    = "zone_not_found"
+	floodProtectionCode = "flood_protection"
+)
 
 // Config configures a Client.
 type Config struct {
@@ -81,6 +125,11 @@ type Config struct {
 // Client talks to the KAS SOAP API. It is safe for concurrent use; requests
 // are serialized because KAS enforces flood protection between calls. A call
 // that waits for its turn stops when its context ends.
+//
+// Serialization, the flood-delay window and the session hold per Client, not
+// per account. Share one Client per account across goroutines — separate
+// Clients for the same account send without regard for each other's delay and
+// run into flood_protection faults, and each one logs in on its own.
 type Client struct {
 	cfg  Config
 	http *http.Client
@@ -91,6 +140,10 @@ type Client struct {
 	token     string
 	tokenExp  time.Time
 	notBefore time.Time // earliest the next request may be sent
+
+	// assumedDelay is the flood delay applied after a response that reports
+	// none: a fault or the KasAuth handshake.
+	assumedDelay time.Duration
 
 	DNS        *DNSService
 	Mail       *MailService
@@ -146,7 +199,7 @@ func New(cfg Config) (*Client, error) {
 		httpClient = defaultHTTPClient()
 	}
 
-	c := &Client{cfg: cfg, http: httpClient, sem: make(chan struct{}, 1)}
+	c := &Client{cfg: cfg, http: httpClient, sem: make(chan struct{}, 1), assumedDelay: assumedDelayFor(cfg.APIEndpoint)}
 	c.DNS = &DNSService{c: c}
 	c.Mail = &MailService{c: c}
 	c.Subdomains = &SubdomainService{c: c}
@@ -192,6 +245,17 @@ func validateEndpoint(name, raw string) error {
 		return nil
 	}
 	return fmt.Errorf("kasapi: %s endpoint %q must use https", name, raw)
+}
+
+// assumedDelayFor returns the flood delay assumed after faults and handshakes
+// for an API endpoint. A fake on the loopback interface, such as kasapitest,
+// enforces no flood protection; the default would only add seconds to every
+// test client's first call.
+func assumedDelayFor(endpoint string) time.Duration {
+	if u, err := url.Parse(endpoint); err == nil && isLoopback(u.Hostname()) {
+		return 0
+	}
+	return defaultFloodDelay
 }
 
 func isLoopback(host string) bool {
@@ -294,7 +358,7 @@ func retryOf(err error) retry {
 	}
 	var handshake *handshakeError
 	switch {
-	case apiErr.Code == "flood_protection":
+	case apiErr.Code == floodProtectionCode:
 		return retryFlood
 	case isSessionError(apiErr.Code) && !errors.As(err, &handshake):
 		return retrySession

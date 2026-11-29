@@ -52,8 +52,8 @@ func TestAuth_PlainAndWrongPassword(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.Code != "kas_login_incorrect" {
 		t.Fatalf("expected kas_login_incorrect, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "authentication failed") {
-		t.Fatalf("error must name the failed step: %v", err)
+	if err.Error() != "kasapi: authentication failed: kas_login_incorrect" {
+		t.Fatalf("error must carry the package prefix and name the failed step: %v", err)
 	}
 	if strings.Contains(err.Error(), "wrong-password") {
 		t.Fatalf("error must not echo credentials: %v", err)

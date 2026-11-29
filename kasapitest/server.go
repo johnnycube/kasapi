@@ -105,7 +105,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// included, and reports the flood delay inside Response.
 	fmt.Fprint(w, Envelope(`<return>
   <item><key>Request</key><value>
-    <item><key>KasRequestType</key><value>`+action+`</value></item>
+    <item><key>KasRequestType</key><value>`+escape(action)+`</value></item>
     <item><key>KasRequestParams</key><value>`+paramItems(params)+`</value></item>
   </value></item>
   <item><key>Response</key><value>

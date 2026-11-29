@@ -43,14 +43,15 @@ func TestListItems(t *testing.T) {
 }
 
 func TestFaultClassification(t *testing.T) {
-	notFound := []string{"zone_not_found", "cronjob_id_not_found", "subdomain_doesnt_exist", "subdomain_doenst_exist", "login_not_found"}
+	notFound := []string{"record_id_not_found", "cronjob_id_not_found", "subdomain_doesnt_exist", "subdomain_doenst_exist", "login_not_found"}
 	for _, code := range notFound {
 		if !isNotFound(&APIError{Code: code}) {
 			t.Errorf("isNotFound(%s) = false", code)
 		}
 	}
 	// A missing prerequisite or account is not a missing object.
-	for _, code := range []string{"email_domain_doesnt_exist", "kas_login_not_found", "filter_doesnt_exist", "software_id_not_found", "flood_protection"} {
+	// A missing zone is ErrZoneNotFound, not a missing record.
+	for _, code := range []string{"zone_not_found", "email_domain_doesnt_exist", "kas_login_not_found", "filter_doesnt_exist", "software_id_not_found", "flood_protection"} {
 		if isNotFound(&APIError{Code: code}) {
 			t.Errorf("isNotFound(%s) = true", code)
 		}
@@ -155,6 +156,11 @@ func TestClientGetOne(t *testing.T) {
 		}
 	}
 
+	c, _ = newFake(t, map[string]string{"get_x": "!zone_not_found"})
+	if _, err := c.getOne(ctx, "get_x", nil); err != ErrZoneNotFound { //nolint:errorlint // the sentinel itself, unwrapped
+		t.Errorf("zone_not_found: expected ErrZoneNotFound, got %v", err)
+	}
+
 	c, _ = newFake(t, map[string]string{"get_x": "!kas_error"})
 	if _, err := c.getOne(ctx, "get_x", nil); err == nil || errors.Is(err, ErrNotFound) {
 		t.Fatalf("other faults must be returned as they are, got %v", err)
@@ -168,6 +174,7 @@ func TestClientUpdateAndRemove(t *testing.T) {
 		"TRUE":                 nil,
 		"!nothing_to_do":       nil,
 		"!ftp_login_not_found": ErrNotFound,
+		"!zone_not_found":      ErrZoneNotFound,
 	} {
 		c, _ := newFake(t, map[string]string{"update_x": answer})
 		if err := c.update(ctx, "update_x", nil); !errors.Is(err, want) {
@@ -183,6 +190,7 @@ func TestClientUpdateAndRemove(t *testing.T) {
 	for answer, want := range map[string]error{
 		"TRUE":                 nil,
 		"!ftp_login_not_found": ErrNotFound,
+		"!zone_not_found":      ErrZoneNotFound,
 	} {
 		c, _ := newFake(t, map[string]string{"delete_x": answer})
 		if err := c.remove(ctx, "delete_x", nil); !errors.Is(err, want) {
@@ -193,5 +201,29 @@ func TestClientUpdateAndRemove(t *testing.T) {
 	c, _ = newFake(t, map[string]string{"delete_x": "!nothing_to_do"})
 	if err := c.remove(ctx, "delete_x", nil); err == nil {
 		t.Fatal("remove must return nothing_to_do")
+	}
+}
+
+func TestAsSentinel(t *testing.T) {
+	other := errors.New("other")
+	for in, want := range map[error]error{
+		&APIError{Code: "zone_not_found"}:      ErrZoneNotFound,
+		&APIError{Code: "record_id_not_found"}: ErrNotFound,
+		&APIError{Code: "kas_error"}:           nil,
+		other:                                  other,
+	} {
+		got := asSentinel(in)
+		if want == nil {
+			want = in
+		}
+		if got != want { //nolint:errorlint // asSentinel returns the sentinels or its input unwrapped
+			t.Errorf("asSentinel(%v) = %v, want %v", in, got, want)
+		}
+		if errors.Is(got, ErrZoneNotFound) && errors.Is(got, ErrNotFound) {
+			t.Errorf("asSentinel(%v) matches both sentinels", in)
+		}
+	}
+	if asSentinel(nil) != nil {
+		t.Error("asSentinel(nil) must be nil")
 	}
 }

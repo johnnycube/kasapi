@@ -10,7 +10,12 @@ import (
 
 // Every KasApi response carries a KasFloodDelay (seconds) that must elapse
 // before the next request, or the API answers with a "flood_protection" fault.
-// The client honors it proactively. Both helpers require c.sem.
+// The client honors it proactively. The helpers require c.sem.
+
+// defaultFloodDelay is the delay assumed when KAS reports none: on a response
+// without KasFloodDelay, after a fault and after the KasAuth handshake. A
+// fault or a token does not exempt the next request from flood protection.
+const defaultFloodDelay = 2 * time.Second
 
 func (c *Client) waitForFloodWindowLocked(ctx context.Context) error {
 	wait := time.Until(c.notBefore)
@@ -41,7 +46,16 @@ func (c *Client) applyFloodDelayLocked(ret any) {
 		delay = asFloat(top["KasFloodDelay"])
 	}
 	if delay <= 0 {
-		delay = 2 // conservative default between writes
+		c.notBefore = time.Now().Add(defaultFloodDelay)
+		return
 	}
 	c.notBefore = time.Now().Add(time.Duration(delay*1000) * time.Millisecond)
+}
+
+// applyAssumedDelayLocked opens the next flood window after a response that
+// reports no delay: a fault or the KasAuth handshake.
+func (c *Client) applyAssumedDelayLocked() {
+	if next := time.Now().Add(c.assumedDelay); next.After(c.notBefore) {
+		c.notBefore = next
+	}
 }

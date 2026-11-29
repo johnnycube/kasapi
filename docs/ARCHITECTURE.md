@@ -58,9 +58,11 @@ without a service is reachable through the same `Exec`, from code and from
 5. A SOAP fault becomes an `*APIError`. A session the API rejects triggers
    one re-authentication and a retry; a handshake KAS rejects does not.
    `flood_protection` is retried with bounded backoff. The flood delay is read
-   from `Response`, where KAS reports it. `params.go` maps an explicit list
-   of the fault codes that name a missing object to `ErrNotFound` and
-   `nothing_to_do` to success.
+   from `Response`, where KAS reports it; after a fault or the handshake,
+   which report none, the client assumes 2 s. `params.go` maps an explicit
+   list of the fault codes that name a missing object to `ErrNotFound`,
+   `zone_not_found` to `ErrZoneNotFound` and `nothing_to_do` to success.
+   `APIError.Is` applies the same tables to `errors.Is` on a raw fault.
 6. The service converts the generic value into its typed result.
 
 ## Decisions
@@ -71,7 +73,8 @@ without a service is reachable through the same `Exec`, from code and from
   a new service a single file.
 - **Serialized calls inside the client.** The flood delay is per account, so
   parallel calls would only collide with it. The client owns the wait, so
-  callers do not need to know the rule.
+  callers do not need to know the rule — as long as they share one `Client`
+  per account; two `Client`s do not see each other's window.
 - **Secrets are write-only.** KAS returns passwords and the TLS private key in
   `get_*` responses. The services do not map them, so they cannot leak into
   logs, Terraform state or `kascli get -o yaml`; `kascli exec` redacts them.

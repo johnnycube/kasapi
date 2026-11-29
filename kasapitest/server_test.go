@@ -7,6 +7,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"strings"
@@ -205,5 +206,19 @@ func TestHelpers(t *testing.T) {
 		if got := xmlUnescape(in); got != want {
 			t.Errorf("xmlUnescape(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestServer_EscapesAction(t *testing.T) {
+	s := New(t, func(string, map[string]any) (string, string) { return "TRUE", "" })
+	status, body := post(t, s.APIURL(), map[string]any{"kas_auth_data": "session-token-1", "kas_action": "get_<x>&y"})
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, body)
+	}
+	if !strings.Contains(body, "<key>KasRequestType</key><value>get_&lt;x&gt;&amp;y</value>") {
+		t.Fatalf("the echoed action must be escaped:\n%s", body)
+	}
+	if err := xml.Unmarshal([]byte(body), new(struct{})); err != nil {
+		t.Fatalf("response is not well-formed XML: %v", err)
 	}
 }

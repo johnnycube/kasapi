@@ -1,5 +1,47 @@
 # Changelog
 
+## v0.7.0 — 2026-11-29
+
+Additive; v0.6.0 code compiles unchanged. Two fixes change which error a
+call returns — see Changed.
+
+Added:
+
+- `ErrZoneNotFound`, `ErrFloodProtection` and `ErrSession`. `*APIError` has
+  an `Is` method, so `errors.Is` classifies a raw fault from `Exec` against
+  these and `ErrNotFound` the same way a service error does.
+- `DNS.Find` returns the records of a zone that match on name, type and
+  data. `DNS.Ensure` returns the id of an identical record (name, type, data,
+  aux) or creates it — the idempotent way to write an ACME TXT record.
+- `Config` and `Client` implement `String`, `GoString` and `LogValue` with
+  the password masked; a `Client` never prints its session token.
+
+Changed:
+
+- `zone_not_found` is `ErrZoneNotFound`, no longer `ErrNotFound`. A wrong
+  zone or account says nothing about the records in it; as `ErrNotFound` it
+  made a consumer that drops state on a missing object forget every record
+  of the zone.
+- `errors.Is(err, ErrNotFound)` is now true for an `*APIError` with a
+  not-found code wherever it surfaces, including `Exec`, `List` and
+  `Create`, not only where a service mapped it.
+- When `add_dns_settings` reports no id and several identical records match,
+  `DNS.Create` returns an error instead of the first match's id.
+- After a fault and after the `KasAuth` handshake the client waits 2 s
+  before the next request — neither reports a `KasFloodDelay`, and KAS
+  counts them against flood protection all the same. Retry counts are
+  unchanged. Endpoints on the loopback interface, such as `kasapitest`,
+  are exempt.
+- The handshake error reads `kasapi: authentication failed: <code>`, with the
+  package prefix in front, as the package documentation states.
+
+Fixed:
+
+- XML nested deeper than 256 elements is rejected instead of being decoded
+  recursively.
+- `kasapitest` escapes the echoed action name, so an action with `<` or `&`
+  yields well-formed XML.
+
 ## v0.6.0 — 2026-11-02
 
 Hardening and API clean-up ahead of v1.0.0. The breaking changes are the
