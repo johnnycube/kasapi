@@ -38,8 +38,10 @@ The client is one layer over the raw API, with typed services on top:
   fresh PIN, so a static value would not survive re-authentication.
 - **Flood protection.** Every KAS response carries a `KasFloodDelay` that must
   elapse before the next request. The client honors it, serializes calls, and
-  retries `flood_protection` faults with bounded backoff. Large batches apply
-  slowly by design — that is the API's constraint, not the client's.
+  retries `flood_protection` faults with bounded backoff. A fault and the
+  `KasAuth` handshake report no delay, so the client waits 2 s after them.
+  Large batches apply slowly by design — that is the API's constraint, not
+  the client's.
 - **`Client.Exec`.** One entry point that runs any KAS action with raw
   parameters. Every typed service is a thin wrapper over it, and it is the
   escape hatch for actions that have no wrapper yet.
@@ -84,19 +86,44 @@ TLS 1.2 is the floor on the default HTTP client, which also refuses
 redirects, so credentials never go to another host, and takes the proxy
 settings of the environment. Endpoints must be https; the loopback interface
 is the exception, for fakes such as `kasapitest`. Responses are size-limited
-and parsed strictly. The client is safe for concurrent use — calls serialize
-because the API requires it, and a call waiting for its turn stops when its
-context ends. `Client.Logout` ends the session with `delete_session`; the
-next call logs in again.
+and parsed strictly, at most 256 elements deep. The client is safe for
+concurrent use — calls serialize because the API requires it, and a call
+waiting for its turn stops when its context ends. `Client.Logout` ends the
+session with `delete_session`; the next call logs in again.
+
+Serialization, the flood-delay window and the session belong to one
+`Client`, not to the account. Create one `Client` per account and share it
+across goroutines. A `Client` per operation logs in for every operation and
+knows nothing of the delay its siblings have to wait out, so concurrent
+operations on one account run into `flood_protection` faults.
+
+`Config` and `Client` print with the password masked under `fmt` and
+`log/slog`; a `Client` never prints its session token.
 
 Errors follow one rule: a KAS fault is an `*APIError` carrying its code, a
 missing object is `ErrNotFound`, and errors kasapi creates start with
 `kasapi:`. Service methods wrap them with the operation, e.g.
-`listing domains: kasapi: zone_not_found`. `ErrNotFound` comes from the fault
-codes that name the addressed object (`record_id_not_found`,
-`ftp_login_not_found`, …); a fault about a missing prerequisite such as
-`email_domain_doesnt_exist` or `kas_login_not_found` stays an `*APIError`, so
-a consumer that drops state on `ErrNotFound` is never misled.
+`listing DNS records for "example.com": kasapi: zone_not_found`. `ErrNotFound`
+comes from the fault codes that name the addressed object
+(`record_id_not_found`, `ftp_login_not_found`, …); a fault about a missing
+prerequisite such as `email_domain_doesnt_exist` or `kas_login_not_found`
+stays an `*APIError`, so a consumer that drops state on `ErrNotFound` is never
+misled.
+
+`errors.Is` classifies an `*APIError` against four sentinels, so a raw fault
+from `Exec` matches the same way a service error does:
+
+- **`ErrNotFound`** — the addressed object does not exist. Safe to drop from
+  state.
+- **`ErrZoneNotFound`** — `zone_not_found`: KAS hosts no such zone for the
+  login. A wrong zone or account says nothing about the records, so it is
+  deliberately not `ErrNotFound`; a consumer keeps its state and reports the
+  error.
+- **`ErrFloodProtection`** — `flood_protection` after the client's bounded
+  retries are spent.
+- **`ErrSession`** — the API rejected the session token
+  (`session_expired`, `session_token_invalid`, `kas_auth_data_incorrect`)
+  again after the one transparent re-authentication.
 
 ## Objects
 
@@ -262,8 +289,16 @@ kascli: `databases` (`db`).
 
 ### DNSRecord
 
-`DNS` (`List`, `Get`, `Create`, `Update`, `Delete`). kascli: `dnsrecords`
-(`dns`).
+`DNS` (`List`, `Get`, `Find`, `Create`, `Ensure`, `Update`, `Delete`).
+kascli: `dnsrecords` (`dns`).
+
+`Find` returns the records of a zone that match a name and, when given, a
+type and data. `Ensure` returns the id of an existing record with the same
+name, type, data and aux, and creates the record only when there is none —
+the idempotent choice for ACME TXT records, where a retried challenge would
+otherwise add a duplicate. `Create` always adds a record. When `add_dns_settings`
+reports no id, `Create` looks the record up in the zone and fails rather
+than guess if several identical records match.
 
 - **`ID`** — KAS-assigned; the identifier.
 - **`Zone`**, **`Name`**, **`Type`**, **`Data`**, **`Aux`** — the record.
@@ -390,7 +425,8 @@ result: `HostTLS.LetsEncrypt()` tells whether a host serves a certificate
 issued that way.
 
 To automate issuance, run an ACME client against the DNS-01 challenge —
-`DNS.Create` writes the `_acme-challenge` TXT record — and install the
+`DNS.Ensure` writes the `_acme-challenge` TXT record once, however often the
+challenge is retried — and install the
 certificate with `TLS.Update`. For Kubernetes,
 [cert-manager-webhook-all-inkl](https://github.com/johnnycube/cert-manager-webhook-all-inkl)
 does the DNS-01 part.
@@ -405,8 +441,17 @@ client, err := kasapi.New(kasapi.Config{
 if err != nil {
     return err
 }
+// Share client across goroutines; one Client per account.
 
 records, err := client.DNS.List(ctx, "example.com")
+
+// An ACME TXT record, created once.
+id, err := client.DNS.Ensure(ctx, kasapi.DNSRecord{
+    Zone: "example.com", Name: "_acme-challenge", Type: "TXT", Data: token,
+})
+if errors.Is(err, kasapi.ErrZoneNotFound) {
+    // wrong zone or account: keep state, report
+}
 
 // A redirecting subdomain on a chosen PHP version.
 err = client.Subdomains.Create(ctx, "go", "example.com", kasapi.HostSettings{

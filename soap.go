@@ -31,7 +31,7 @@ const soapEnvelopeTpl = `<?xml version="1.0" encoding="UTF-8"?>
 </SOAP-ENV:Envelope>`
 
 // soapCall performs a SOAP request and returns the decoded <return> element as
-// a generic value (map[string]any, []any or string).
+// a generic value (map[string]any, []any or string). Caller must hold c.sem.
 func (c *Client) soapCall(ctx context.Context, endpoint, namespace, method, jsonPayload string) (any, error) {
 	var escaped bytes.Buffer
 	if err := xml.EscapeText(&escaped, []byte(jsonPayload)); err != nil {
@@ -53,6 +53,10 @@ func (c *Client) soapCall(ctx context.Context, endpoint, namespace, method, json
 		return nil, fmt.Errorf("kasapi: performing request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// Any answer counts against flood protection, a fault or the handshake
+	// as much as a success. A successful KasApi response replaces this with
+	// the delay it reports.
+	c.applyAssumedDelayLocked()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
@@ -94,6 +98,11 @@ type xmlNode struct {
 	children []*xmlNode
 }
 
+// maxXMLDepth bounds the element nesting parseXMLTree accepts. KAS responses
+// nest a few levels deep; the bound keeps a hostile or broken body from
+// driving the recursive conversion into unbounded depth.
+const maxXMLDepth = 256
+
 func parseXMLTree(raw []byte) (*xmlNode, error) {
 	// KAS answers well-formed XML (every recorded response parses strictly),
 	// so a malformed body is an error rather than a guessed tree.
@@ -112,6 +121,9 @@ func parseXMLTree(raw []byte) (*xmlNode, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if len(stack) > maxXMLDepth {
+				return nil, fmt.Errorf("XML nesting deeper than %d elements", maxXMLDepth)
+			}
 			n := &xmlNode{name: t.Name.Local}
 			parent := stack[len(stack)-1]
 			parent.children = append(parent.children, n)

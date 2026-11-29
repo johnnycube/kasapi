@@ -92,7 +92,8 @@ func (s *DNSService) Get(ctx context.Context, zone, id string) (*DNSRecord, erro
 	return nil, ErrNotFound
 }
 
-// Create adds a record and returns its new record id.
+// Create adds a record and returns its new record id. It creates a second
+// record when an identical one exists already; Ensure does not.
 func (s *DNSService) Create(ctx context.Context, r DNSRecord) (string, error) {
 	ret, err := s.c.Exec(ctx, "add_dns_settings", map[string]any{
 		"zone_host":   normalizeZone(r.Zone),
@@ -109,20 +110,82 @@ func (s *DNSService) Create(ctx context.Context, r DNSRecord) (string, error) {
 		return id, nil // ReturnInfo carries the new record id
 	}
 
-	// Fallback: re-read the zone and match the record we just created.
-	records, err := s.List(ctx, r.Zone)
+	// Fallback: re-read the zone and match the record just created. Two
+	// identical records leave no way to tell which one is new.
+	matches, err := s.identical(ctx, r)
 	if err != nil {
 		return "", fmt.Errorf("record created but id lookup failed: %w", err)
 	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("kasapi: record created but not found in zone %q afterwards", r.Zone)
+	case 1:
+		return matches[0].ID, nil
+	}
+	ids := make([]string, len(matches))
+	for i, m := range matches {
+		ids[i] = m.ID
+	}
+	return "", fmt.Errorf("kasapi: record created but its id is ambiguous: zone %q holds %d identical %s records named %q (ids %s)",
+		r.Zone, len(matches), strings.ToUpper(r.Type), r.Name, strings.Join(ids, ", "))
+}
+
+// Find returns the records of zone that match on name, type and data. Name
+// always counts, "" being the apex; an empty Type or Data matches any value.
+// Type compares case-insensitively. Other fields of match are ignored.
+func (s *DNSService) Find(ctx context.Context, zone string, match DNSRecord) ([]DNSRecord, error) {
+	records, err := s.List(ctx, zone)
+	if err != nil {
+		return nil, err
+	}
+	var out []DNSRecord
 	for _, rec := range records {
-		if rec.Name == r.Name &&
-			strings.EqualFold(rec.Type, r.Type) &&
-			rec.Data == r.Data &&
-			rec.Aux == r.Aux {
-			return rec.ID, nil
+		if rec.Name == match.Name &&
+			(match.Type == "" || strings.EqualFold(rec.Type, match.Type)) &&
+			(match.Data == "" || rec.Data == match.Data) {
+			out = append(out, rec)
 		}
 	}
-	return "", fmt.Errorf("kasapi: record created but not found in zone %q afterwards", r.Zone)
+	return out, nil
+}
+
+// Ensure returns the id of the record in r.Zone with the same name, type,
+// data and aux as r, and creates the record when there is none. It is the
+// idempotent choice for ACME DNS-01 TXT records: a retried challenge finds
+// the record of the first attempt instead of adding a duplicate.
+//
+// The lookup and the create are two calls; another client adding the same
+// record in between still yields a duplicate. Data compares exactly; that
+// get_dns_settings returns TXT data as add_dns_settings received it, without
+// added quotes, is not verified against a live account.
+func (s *DNSService) Ensure(ctx context.Context, r DNSRecord) (string, error) {
+	matches, err := s.identical(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	if len(matches) > 0 {
+		return matches[0].ID, nil
+	}
+	return s.Create(ctx, r)
+}
+
+// identical returns the records of r.Zone equal to r in name, type, data and
+// aux.
+func (s *DNSService) identical(ctx context.Context, r DNSRecord) ([]DNSRecord, error) {
+	if r.Type == "" {
+		return nil, errors.New("kasapi: DNS record type must not be empty")
+	}
+	found, err := s.Find(ctx, r.Zone, DNSRecord{Name: r.Name, Type: r.Type, Data: r.Data})
+	if err != nil {
+		return nil, err
+	}
+	var out []DNSRecord
+	for _, rec := range found {
+		if rec.Data == r.Data && rec.Aux == r.Aux {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }
 
 // Update modifies name, data and aux of a record. The type is immutable in the

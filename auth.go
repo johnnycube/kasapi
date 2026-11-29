@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -29,7 +30,11 @@ const (
 // API rejected. It wraps the fault so callers can still read the code.
 type handshakeError struct{ err error }
 
-func (e *handshakeError) Error() string { return "authentication failed: " + e.err.Error() }
+// Error keeps the package prefix in front: "kasapi: authentication failed:
+// kas_login_incorrect", not the prefix of the wrapped fault.
+func (e *handshakeError) Error() string {
+	return "kasapi: authentication failed: " + strings.TrimPrefix(e.err.Error(), "kasapi: ")
+}
 func (e *handshakeError) Unwrap() error { return e.err }
 
 // ensureSessionLocked creates a session token via KasAuth if the cached one is

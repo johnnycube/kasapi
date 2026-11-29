@@ -300,3 +300,134 @@ func TestDNS_UpdateAndDeleteFaults(t *testing.T) {
 		t.Fatalf("fault must be returned with context, got %v", err)
 	}
 }
+
+// dnsZone renders get_dns_settings entries from id/name/type/data/aux tuples.
+func dnsZone(recs ...[5]string) string {
+	var b strings.Builder
+	for _, r := range recs {
+		b.WriteString(entry("record_id", r[0], "record_name", r[1], "record_type", r[2], "record_data", r[3], "record_aux", r[4]))
+	}
+	return b.String()
+}
+
+func TestDNS_CreateFallbackLookup(t *testing.T) {
+	ctx := context.Background()
+	rec := DNSRecord{Zone: "example.com", Name: "_acme-challenge", Type: "TXT", Data: "tok"}
+	other := [5]string{"20", "_acme-challenge", "TXT", "other", "0"}
+	same := func(id string) [5]string { return [5]string{id, "_acme-challenge", "txt", "tok", "0"} }
+
+	// Exactly one identical record: its id.
+	c, _ := newFake(t, map[string]string{"add_dns_settings": "TRUE", "get_dns_settings": dnsZone(other, same("21"))})
+	if id, err := c.DNS.Create(ctx, rec); err != nil || id != "21" {
+		t.Fatalf("single match: %q %v", id, err)
+	}
+
+	// Two identical records: no guess.
+	c, _ = newFake(t, map[string]string{"add_dns_settings": "TRUE", "get_dns_settings": dnsZone(same("21"), other, same("22"))})
+	id, err := c.DNS.Create(ctx, rec)
+	if err == nil || id != "" || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), "21, 22") {
+		t.Fatalf("ambiguous match: %q %v", id, err)
+	}
+
+	// None: the existing error.
+	c, _ = newFake(t, map[string]string{"add_dns_settings": "TRUE", "get_dns_settings": dnsZone(other)})
+	if _, err := c.DNS.Create(ctx, rec); err == nil || !strings.Contains(err.Error(), "not found in zone") {
+		t.Fatalf("no match: %v", err)
+	}
+
+	// The lookup itself fails.
+	c, _ = newFake(t, map[string]string{"add_dns_settings": "TRUE", "get_dns_settings": "!kas_error"})
+	if _, err := c.DNS.Create(ctx, rec); err == nil || !strings.Contains(err.Error(), "id lookup failed") {
+		t.Fatalf("lookup failure: %v", err)
+	}
+}
+
+func TestDNS_Find(t *testing.T) {
+	ctx := context.Background()
+	c, calls := newFake(t, map[string]string{"get_dns_settings": dnsZone(
+		[5]string{"1", "www", "A", "203.0.113.1", "0"},
+		[5]string{"2", "www", "AAAA", "2001:db8::1", "0"},
+		[5]string{"3", "", "A", "203.0.113.1", "0"},
+		[5]string{"4", "www", "A", "203.0.113.2", "0"},
+	)})
+
+	ids := func(recs []DNSRecord) string {
+		var out []string
+		for _, r := range recs {
+			out = append(out, r.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	for name, tc := range map[string]struct {
+		match DNSRecord
+		want  string
+	}{
+		"name only":       {DNSRecord{Name: "www"}, "1,2,4"},
+		"name and type":   {DNSRecord{Name: "www", Type: "a"}, "1,4"},
+		"name type data":  {DNSRecord{Name: "www", Type: "A", Data: "203.0.113.2"}, "4"},
+		"apex":            {DNSRecord{Name: ""}, "3"},
+		"no match":        {DNSRecord{Name: "mail"}, ""},
+		"aux is ignored":  {DNSRecord{Name: "www", Type: "AAAA", Aux: 9}, "2"},
+		"zone is ignored": {DNSRecord{Zone: "other.org", Name: "", Type: "A"}, "3"},
+	} {
+		got, err := c.DNS.Find(ctx, "example.com", tc.match)
+		if err != nil || ids(got) != tc.want {
+			t.Errorf("%s: got %q %v, want %q", name, ids(got), err, tc.want)
+		}
+	}
+	wantParams(t, calls.last(t, "get_dns_settings"), map[string]string{"zone_host": "example.com."})
+
+	c, _ = newFake(t, map[string]string{"get_dns_settings": "!zone_not_found"})
+	if _, err := c.DNS.Find(ctx, "example.com", DNSRecord{Name: "www"}); !errors.Is(err, ErrZoneNotFound) {
+		t.Fatalf("Find on a missing zone: %v", err)
+	}
+}
+
+func TestDNS_Ensure(t *testing.T) {
+	ctx := context.Background()
+	rec := DNSRecord{Zone: "example.com", Name: "_acme-challenge", Type: "TXT", Data: "tok"}
+
+	// An identical record exists: its id, no add.
+	c, calls := newFake(t, map[string]string{
+		"get_dns_settings": dnsZone([5]string{"7", "_acme-challenge", "TXT", "tok", "0"}),
+		"add_dns_settings": "8",
+	})
+	if id, err := c.DNS.Ensure(ctx, rec); err != nil || id != "7" {
+		t.Fatalf("existing: %q %v", id, err)
+	}
+	if n := calls.count("add_dns_settings"); n != 0 {
+		t.Fatalf("Ensure must not add an existing record, added %d", n)
+	}
+
+	// Same name and type but different data or aux: created.
+	c, calls = newFake(t, map[string]string{
+		"get_dns_settings": dnsZone(
+			[5]string{"7", "_acme-challenge", "TXT", "old", "0"},
+			[5]string{"9", "_acme-challenge", "TXT", "tok", "5"},
+		),
+		"add_dns_settings": "8",
+	})
+	if id, err := c.DNS.Ensure(ctx, rec); err != nil || id != "8" {
+		t.Fatalf("missing: %q %v", id, err)
+	}
+	wantParams(t, calls.last(t, "add_dns_settings"), map[string]string{
+		"zone_host": "example.com.", "record_name": "_acme-challenge", "record_type": "TXT", "record_data": "tok",
+	})
+
+	// An empty zone (empty_list) is created into.
+	c, _ = newFake(t, map[string]string{"get_dns_settings": "!empty_list", "add_dns_settings": "8"})
+	if id, err := c.DNS.Ensure(ctx, rec); err != nil || id != "8" {
+		t.Fatalf("empty zone: %q %v", id, err)
+	}
+
+	// A missing zone is reported, not created into.
+	c, calls = newFake(t, map[string]string{"get_dns_settings": "!zone_not_found", "add_dns_settings": "8"})
+	if _, err := c.DNS.Ensure(ctx, rec); !errors.Is(err, ErrZoneNotFound) || calls.count("add_dns_settings") != 0 {
+		t.Fatalf("missing zone: %v", err)
+	}
+
+	// Without a type the lookup would match every type.
+	if _, err := c.DNS.Ensure(ctx, DNSRecord{Zone: "example.com", Name: "x", Data: "y"}); err == nil {
+		t.Fatal("Ensure without a type must fail")
+	}
+}
