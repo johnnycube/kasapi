@@ -18,8 +18,8 @@ import (
 // access (update_superusersettings) and the server information
 // (get_server_information).
 //
-// Response fields follow recorded KAS responses (chmmou/kasapi-cli) and are
-// not yet verified from this repository.
+// The read responses are verified against a live account; the request
+// parameters of the write actions follow the KAS docs.
 type AccountService struct {
 	c *Client
 }
@@ -54,9 +54,9 @@ func AccountLimits() []AccountLimit {
 	return append([]AccountLimit(nil), accountLimits...)
 }
 
-// limitAliases are the names get_accounts reports two limits under. The
-// requests follow the docs; the recorded requests of chmmou/kasapi-cli send
-// max_mail_list instead of max_mailinglist. Not yet verified from here.
+// limitAliases are the names get_accounts reports two limits under;
+// get_accountresources uses the AccountLimit names, as the KAS docs do for
+// the requests.
 var limitAliases = map[string]AccountLimit{
 	"max_mail_list": LimitMailingLists,
 	"max_databases": LimitDatabases,
@@ -64,6 +64,19 @@ var limitAliases = map[string]AccountLimit{
 
 // AccessLog is the access log mode of an account.
 type AccessLog string
+
+// TwoFactorMode is the two-factor authentication setting of an account, as
+// KAS reports it in account_2fa. A value KAS adds later is kept as is.
+type TwoFactorMode string
+
+// The two-factor settings KAS reports.
+const (
+	TwoFactorOn  TwoFactorMode = "Y"
+	TwoFactorOff TwoFactorMode = "N"
+	// TwoFactorInherited is what a subaccount reports: it follows the
+	// setting of the account above it.
+	TwoFactorInherited TwoFactorMode = "inherited"
+)
 
 // The access log modes KAS offers.
 const (
@@ -94,8 +107,8 @@ type Subaccount struct {
 	// ShowPassword is the panel's show_password setting.
 	ShowPassword bool
 
-	TwoFactor  bool // two-factor authentication is on
-	InProgress bool // KAS is still applying a change
+	TwoFactor  TwoFactorMode // two-factor authentication
+	InProgress bool          // KAS is still applying a change
 }
 
 // AccountOptions are the settings the logged-in account and its subaccounts
@@ -122,10 +135,19 @@ type AccountChange struct {
 	KASAccessForbidden  *bool
 }
 
+// AccountHostKind is the kind of host a new subaccount is created with.
+type AccountHostKind string
+
+// The host kinds KAS offers.
+const (
+	AccountHostNone      AccountHostKind = ""          // an account without host
+	AccountHostDomain    AccountHostKind = "domain"    // a domain: Label "example", Parent "de"
+	AccountHostSubdomain AccountHostKind = "subdomain" // a subdomain: Label "forum", Parent "example.de"
+)
+
 // AccountHost is the host a new subaccount is created with.
 type AccountHost struct {
-	// Kind is "domain", "subdomain", or "" for an account without host.
-	Kind string
+	Kind AccountHostKind
 	// Label is the domain without TLD ("example") or the subdomain label ("forum").
 	Label string
 	// Parent is the TLD ("de") of a domain, or the domain ("example.de") of a subdomain.
@@ -154,7 +176,7 @@ type AccountSettings struct {
 	LogAge       int
 	Statistics   string
 	ShowPassword bool
-	TwoFactor    bool
+	TwoFactor    TwoFactorMode
 	InProgress   bool
 }
 
@@ -184,16 +206,28 @@ type AccountResource struct {
 }
 
 // ServerComponent is one entry of the server information: a PHP version,
-// the database server or the operating system.
+// the database server, the operating system, the server itself or its FTP
+// service.
 type ServerComponent struct {
-	Service string // "php", "mysql" or "os"
-	Version string
+	// Service is "php", "mysql", "os", "information" or "ftp".
+	Service string
+	Version string // empty for information and ftp
 	// Interface and FileExtension are set for PHP; the extension, e.g.
 	// "php82", selects this version for a file.
 	Interface     string
 	FileExtension string
 	VersionType   string // set for mysql
 	Distribution  string // set for os
+
+	// ServerName and IPv4Address are set for information: the host the
+	// account runs on, e.g. "dd01234".
+	ServerName  string
+	IPv4Address string
+	// TLSFingerprintSHA1 and TLSFingerprintSHA256 are set for ftp: the
+	// fingerprints of the certificate the FTP server presents, colon-separated
+	// hex. They let an FTPS client pin the certificate.
+	TLSFingerprintSHA1   string
+	TLSFingerprintSHA256 string
 }
 
 func subaccountFrom(m map[string]any) Subaccount {
@@ -211,7 +245,7 @@ func subaccountFrom(m map[string]any) Subaccount {
 		LogAge:              asInt(m["logage"]),
 		Statistics:          asString(m["statistic"]),
 		ShowPassword:        isYes(m["show_password"]),
-		TwoFactor:           isYes(m["account_2fa"]),
+		TwoFactor:           TwoFactorMode(asString(m["account_2fa"])),
 		InProgress:          isYes(m["in_progress"]),
 	}
 	for _, l := range accountLimits {
@@ -303,20 +337,20 @@ func knownLimit(l AccountLimit) bool {
 
 func (h AccountHost) params(params map[string]any) error {
 	switch h.Kind {
-	case "":
+	case AccountHostNone:
 		if h.Label != "" || h.Parent != "" || h.Path != "" {
 			return errors.New(`kasapi: account host fields need Kind "domain" or "subdomain"`)
 		}
 		params["hostname_art"] = ""
 		return nil
-	case "domain", "subdomain":
+	case AccountHostDomain, AccountHostSubdomain:
 	default:
 		return fmt.Errorf(`kasapi: account host kind must be "domain", "subdomain" or "", got %q`, h.Kind)
 	}
 	if h.Label == "" || h.Parent == "" {
 		return fmt.Errorf("kasapi: a %s account needs label and parent", h.Kind)
 	}
-	params["hostname_art"] = h.Kind
+	params["hostname_art"] = string(h.Kind)
 	params["hostname_part1"] = h.Label
 	params["hostname_part2"] = h.Parent
 	if h.Path != "" {
@@ -550,8 +584,8 @@ func (s *AccountService) Resources(ctx context.Context) (map[AccountLimit]Accoun
 	return out, nil
 }
 
-// ServerInfo returns the PHP versions, database server and operating system
-// of the account's server.
+// ServerInfo returns the PHP versions, database server, operating system,
+// name and address, and FTP certificate fingerprints of the account's server.
 func (s *AccountService) ServerInfo(ctx context.Context) ([]ServerComponent, error) {
 	items, err := s.c.list(ctx, "get_server_information", map[string]any{})
 	if err != nil {
@@ -566,6 +600,11 @@ func (s *AccountService) ServerInfo(ctx context.Context) ([]ServerComponent, err
 			FileExtension: asString(m["file_extension"]),
 			VersionType:   asString(m["version_type"]),
 			Distribution:  asString(m["distribution"]),
+
+			ServerName:           asString(m["server_name"]),
+			IPv4Address:          asString(m["ipv4_address"]),
+			TLSFingerprintSHA1:   asString(m["tls_fingerprint_sha1"]),
+			TLSFingerprintSHA256: asString(m["tls_fingerprint_sha256"]),
 		})
 	}
 	return out, nil

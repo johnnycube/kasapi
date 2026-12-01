@@ -98,8 +98,26 @@ func (s *MailingListService) Get(ctx context.Context, name string) (*MailingList
 	return nil, ErrNotFound
 }
 
-// Create adds the list label@domain and returns its KAS name.
-func (s *MailingListService) Create(ctx context.Context, label, domain, password string) (string, error) {
+// MailingListCreate describes a new mailing list, label@domain.
+//
+// KAS documents only name, domain and password for add_mailinglist, yet
+// refuses the call on a live account for a reason it does not document (see
+// Create). Fields may be added in a 1.x release when KAS turns out to need
+// more; such fields are optional, so their zero value is not sent and code
+// written against an earlier release keeps working.
+type MailingListCreate struct {
+	Label  string // part before the @, e.g. "announce"
+	Domain string // a domain of the account, e.g. "example.com"
+}
+
+// Create adds the list l.Label@l.Domain and returns its KAS name.
+//
+// Not verified against a live account: KAS answered every attempt with the
+// undocumented fault no_active_listen_owner_found, also with active mailboxes
+// on the list's domain. The cause is probably a precondition of the account
+// or the KAS panel; the fault surfaces as an *APIError.
+func (s *MailingListService) Create(ctx context.Context, l MailingListCreate, password string) (string, error) {
+	label, domain := l.Label, l.Domain
 	if err := validateAddrParts(label, domain); err != nil {
 		return "", err
 	}
@@ -143,6 +161,8 @@ func (s *MailingListService) Update(ctx context.Context, name string, u MailingL
 		}
 		params["restrict_post"] = strings.Join(*u.RestrictPost, "\n")
 	}
+	// The KAS docs list config as required; whether KAS accepts an update
+	// without it is not verified.
 	if u.Config != nil {
 		params["config"] = *u.Config
 	}

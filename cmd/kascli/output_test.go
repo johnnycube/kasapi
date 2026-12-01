@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	kasapi "github.com/johnnycube/kasapi"
 	"github.com/johnnycube/kasapi/kasapitest"
 )
 
@@ -199,5 +200,15 @@ func TestCLI_APIResourcesTable(t *testing.T) {
 	}
 	if out := capture(t, "api-resources", "-o", "name"); !strings.Contains(out, "ddnsusers\n") {
 		t.Fatalf("name output:\n%s", out)
+	}
+}
+
+func TestTwoFactorWord(t *testing.T) {
+	for mode, want := range map[kasapi.TwoFactorMode]string{
+		kasapi.TwoFactorOn: "on", kasapi.TwoFactorOff: "off", kasapi.TwoFactorInherited: "inherited", "later": "later",
+	} {
+		if got := twoFactorWord(mode); got != want {
+			t.Errorf("twoFactorWord(%q) = %q, want %q", mode, got, want)
+		}
 	}
 }

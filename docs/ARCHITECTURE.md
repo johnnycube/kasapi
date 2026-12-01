@@ -80,6 +80,13 @@ without a service is reachable through the same `Exec`, from code and from
   logs, Terraform state or `kascli get -o yaml`; `kascli exec` redacts them.
   Every response also echoes the request, passwords included, so an error
   about a malformed response names its shape, never its content.
+- **Updates send only what is set.** `Update` methods take change structs
+  with pointer fields. A full object written back sends every field, so a
+  field the caller does not know — one a later release adds — would reset
+  the setting at KAS. The few that still take the object (`DNS.Update`,
+  `Mail.UpdateForward`, `Samba.Update`, `DirectoryProtection.Update`) send
+  only the fields they send today; anything added to them is sent only when
+  set.
 - **Not-found is an explicit list.** `ErrNotFound` is the contract consumers
   drop state on, so it comes from the fault codes that name the addressed
   object, taken from the KAS docs and recorded responses. A code about a

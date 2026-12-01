@@ -183,10 +183,7 @@ func TestDDNS_Update(t *testing.T) {
 	ctx := context.Background()
 	c, rec := newFake(t, map[string]string{"update_ddnsuser": "TRUE"})
 
-	err := c.DDNS.Update(ctx, DDNSUser{
-		Login: "dyn0000002", Comment: "moved", DualStack: false,
-		Zone: "example.org", Label: "home", TargetIP: "203.0.113.9",
-	})
+	err := c.DDNS.Update(ctx, "dyn0000002", DDNSUserUpdate{Comment: new("moved"), DualStack: new(false)})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -197,11 +194,26 @@ func TestDDNS_Update(t *testing.T) {
 	// Zone, label and address are not the API's to change here.
 	wantAbsent(t, got, "dyndns_zone", "dyndns_label", "dyndns_target_ip", "dyndns_password")
 
-	if err := c.DDNS.Update(ctx, DDNSUser{Comment: "x"}); err == nil {
+	// Only the set field is sent.
+	if err := c.DDNS.Update(ctx, "dyn0000002", DDNSUserUpdate{DualStack: new(true)}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	got = rec.last(t, "update_ddnsuser")
+	wantParams(t, got, map[string]string{"dyndns_login": "dyn0000002", "dyndns_dual_stack": "Y"})
+	wantAbsent(t, got, "dyndns_comment")
+
+	before := rec.count("update_ddnsuser")
+	if err := c.DDNS.Update(ctx, "", DDNSUserUpdate{Comment: new("x")}); err == nil {
 		t.Error("Update without login must fail")
 	}
-	if err := c.DDNS.Update(ctx, DDNSUser{Login: "dyn0000002"}); err == nil {
-		t.Error("Update without comment must fail")
+	if err := c.DDNS.Update(ctx, "dyn0000002", DDNSUserUpdate{Comment: new("")}); err == nil {
+		t.Error("Update with an empty comment must fail")
+	}
+	if err := c.DDNS.Update(ctx, "dyn0000002", DDNSUserUpdate{}); err == nil {
+		t.Error("Update without a change must fail")
+	}
+	if rec.count("update_ddnsuser") != before {
+		t.Fatal("invalid input must not reach the API")
 	}
 
 	if err := c.DDNS.UpdatePassword(ctx, "dyn0000002", "N3w!pass"); err != nil {
@@ -221,9 +233,10 @@ func TestDDNS_Update(t *testing.T) {
 func TestDDNS_UpdateAndDeleteFaults(t *testing.T) {
 	ctx := context.Background()
 	u := DDNSUser{Login: "dyn0000002", Comment: "x"}
+	change := DDNSUserUpdate{Comment: &u.Comment}
 
 	c, rec := newFake(t, map[string]string{"update_ddnsuser": "!nothing_to_do", "delete_ddnsuser": "TRUE"})
-	if err := c.DDNS.Update(ctx, u); err != nil {
+	if err := c.DDNS.Update(ctx, u.Login, change); err != nil {
 		t.Errorf("Update: nothing_to_do must be success, got %v", err)
 	}
 	if err := c.DDNS.UpdatePassword(ctx, u.Login, "p"); err != nil {
@@ -239,7 +252,7 @@ func TestDDNS_UpdateAndDeleteFaults(t *testing.T) {
 
 	c, _ = newFake(t, map[string]string{"update_ddnsuser": "!dyndns_login_not_found", "delete_ddnsuser": "!dyndns_login_not_found"})
 	for name, err := range map[string]error{
-		"Update": c.DDNS.Update(ctx, u), "UpdatePassword": c.DDNS.UpdatePassword(ctx, u.Login, "p"),
+		"Update": c.DDNS.Update(ctx, u.Login, change), "UpdatePassword": c.DDNS.UpdatePassword(ctx, u.Login, "p"),
 		"Delete": c.DDNS.Delete(ctx, u.Login),
 	} {
 		if !errors.Is(err, ErrNotFound) {
@@ -252,7 +265,7 @@ func TestDDNS_UpdateAndDeleteFaults(t *testing.T) {
 		err  error
 		want string
 	}{
-		"Update":         {c.DDNS.Update(ctx, u), "updating DDNS user dyn0000002"},
+		"Update":         {c.DDNS.Update(ctx, u.Login, change), "updating DDNS user dyn0000002"},
 		"UpdatePassword": {c.DDNS.UpdatePassword(ctx, u.Login, "p"), "updating password of DDNS user dyn0000002"},
 		"Delete":         {c.DDNS.Delete(ctx, u.Login), "deleting DDNS user dyn0000002"},
 	} {

@@ -47,3 +47,7 @@ func asFloat(v any) float64 {
 func asInt(v any) int {
 	return int(asFloat(v))
 }
+
+func asInt64(v any) int64 {
+	return int64(asFloat(v))
+}

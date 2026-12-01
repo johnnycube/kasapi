@@ -116,14 +116,53 @@ func (s *FTPService) Create(ctx context.Context, u FTPUser, password string) (st
 	return login, nil
 }
 
-// Update replaces path, comment, permissions and virus scanning of u.Login.
-func (s *FTPService) Update(ctx context.Context, u FTPUser) error {
-	if u.Login == "" {
+// FTPUserUpdate changes an FTP user. Only the set fields are sent; the
+// others keep their value at KAS.
+type FTPUserUpdate struct {
+	Path    *string // directory the login is confined to; "" means "/"
+	Comment *string // must not be empty when set
+
+	Read  *bool
+	Write *bool
+	List  *bool
+
+	VirusScan *bool
+}
+
+func (u FTPUserUpdate) isZero() bool {
+	return u.Path == nil && u.Comment == nil && u.Read == nil && u.Write == nil && u.List == nil && u.VirusScan == nil
+}
+
+// Update applies the set fields of u to the FTP user login.
+func (s *FTPService) Update(ctx context.Context, login string, u FTPUserUpdate) error {
+	if login == "" {
 		return errors.New("kasapi: FTP login must not be empty")
 	}
-	params := u.settings()
-	params["ftp_login"] = u.Login
-	return wrapHostErr("updating FTP user", u.Login, s.c.update(ctx, "update_ftpuser", params))
+	if u.isZero() {
+		return errors.New("kasapi: no FTP user setting to update")
+	}
+	params := map[string]any{"ftp_login": login}
+	if u.Path != nil {
+		path := *u.Path
+		if path == "" {
+			path = "/"
+		}
+		params["ftp_path"] = path
+	}
+	if err := setComment(params, "ftp_comment", "FTP", u.Comment); err != nil {
+		return err
+	}
+	for key, v := range map[string]*bool{
+		"ftp_permission_read":  u.Read,
+		"ftp_permission_write": u.Write,
+		"ftp_permission_list":  u.List,
+		"ftp_virus_clamav":     u.VirusScan,
+	} {
+		if v != nil {
+			params[key] = yn(*v)
+		}
+	}
+	return wrapHostErr("updating FTP user", login, s.c.update(ctx, "update_ftpuser", params))
 }
 
 // UpdatePassword changes the password of an FTP user.

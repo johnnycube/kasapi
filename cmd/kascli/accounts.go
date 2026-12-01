@@ -42,7 +42,7 @@ func getAccounts(r getRequest) (listing, error) {
 				cells: []string{a.Login, a.Comment, a.ContactMail},
 				wideCells: []string{
 					strconv.Itoa(a.Limits[kasapi.LimitWebspace]), string(a.Logging),
-					boolWord(a.DNSSettings), boolWord(a.SSHAccess), boolWord(a.TwoFactor),
+					boolWord(a.DNSSettings), boolWord(a.SSHAccess), twoFactorWord(a.TwoFactor),
 				},
 				object: map[string]any{
 					"login": a.Login, "comment": a.Comment, "contactMail": a.ContactMail,
@@ -51,7 +51,7 @@ func getAccounts(r getRequest) (listing, error) {
 					"dnsSettings": a.DNSSettings, "kasAccessForbidden": a.KASAccessForbidden,
 					"sshAccess": a.SSHAccess, "logging": string(a.Logging), "logAge": a.LogAge,
 					"statistics": a.Statistics, "showPassword": a.ShowPassword,
-					"twoFactor": a.TwoFactor, "inProgress": a.InProgress,
+					"twoFactor": twoFactorWord(a.TwoFactor), "inProgress": a.InProgress,
 				},
 			}
 		})
@@ -72,7 +72,7 @@ func getAccountSettings(r getRequest) (listing, error) {
 		rows: []row{{
 			name:      "accountsettings/" + s.Login,
 			cells:     []string{s.Login, s.Comment, s.ContactMail, s.Server},
-			wideCells: []string{string(s.Logging), strconv.Itoa(s.LogAge), boolWord(s.SSHAccess), boolWord(s.TwoFactor)},
+			wideCells: []string{string(s.Logging), strconv.Itoa(s.LogAge), boolWord(s.SSHAccess), twoFactorWord(s.TwoFactor)},
 			object: map[string]any{
 				"login": s.Login, "comment": s.Comment, "contactMail": s.ContactMail,
 				"superuser": s.Superuser, "server": s.Server,
@@ -80,7 +80,7 @@ func getAccountSettings(r getRequest) (listing, error) {
 				"dnsSettings": s.DNSSettings, "sshAccess": s.SSHAccess,
 				"sshKeys": anySlice(s.SSHKeys), "sshHostKeys": hostKeys,
 				"logging": string(s.Logging), "logAge": s.LogAge, "statistics": s.Statistics,
-				"showPassword": s.ShowPassword, "twoFactor": s.TwoFactor, "inProgress": s.InProgress,
+				"showPassword": s.ShowPassword, "twoFactor": twoFactorWord(s.TwoFactor), "inProgress": s.InProgress,
 			},
 		}},
 	}, nil
@@ -122,19 +122,40 @@ func getAccountResources(r getRequest) (listing, error) {
 	}, nil
 }
 
+// twoFactorWord renders the two-factor mode: on, off, inherited, or the raw
+// value KAS reported.
+func twoFactorWord(m kasapi.TwoFactorMode) string {
+	switch m {
+	case kasapi.TwoFactorOn:
+		return "on"
+	case kasapi.TwoFactorOff:
+		return "off"
+	}
+	return string(m)
+}
+
 func getServerInfo(r getRequest) (listing, error) {
 	components, err := r.client.Accounts.ServerInfo(r.ctx)
 	return listOf(components, err, []string{"SERVICE", "VERSION", "DETAIL"}, nil, func(c kasapi.ServerComponent) row {
 		detail := c.FileExtension + c.Distribution + c.VersionType
-		return row{
-			name:  "serverinfo/" + c.Service + "-" + c.Version,
-			cells: []string{c.Service, c.Version, detail},
-			object: map[string]any{
-				"service": c.Service, "version": c.Version, "interface": c.Interface,
-				"fileExtension": c.FileExtension, "versionType": c.VersionType,
-				"distribution": c.Distribution,
-			},
+		name := "serverinfo/" + c.Service
+		if c.Version != "" {
+			name += "-" + c.Version
 		}
+		object := map[string]any{
+			"service": c.Service, "version": c.Version, "interface": c.Interface,
+			"fileExtension": c.FileExtension, "versionType": c.VersionType,
+			"distribution": c.Distribution,
+		}
+		switch {
+		case c.ServerName != "" || c.IPv4Address != "":
+			detail = strings.TrimSpace(c.ServerName + " " + c.IPv4Address)
+			object["serverName"], object["ipv4Address"] = c.ServerName, c.IPv4Address
+		case c.TLSFingerprintSHA256 != "" || c.TLSFingerprintSHA1 != "":
+			detail = "SHA256 " + c.TLSFingerprintSHA256
+			object["tlsFingerprintSHA1"], object["tlsFingerprintSHA256"] = c.TLSFingerprintSHA1, c.TLSFingerprintSHA256
+		}
+		return row{name: name, cells: []string{c.Service, c.Version, detail}, object: object}
 	})
 }
 
@@ -315,9 +336,9 @@ func accountHost(domain, subdomain, path string) (kasapi.AccountHost, error) {
 	if domain != "" && subdomain != "" {
 		return kasapi.AccountHost{}, errors.New("--domain and --subdomain exclude each other")
 	}
-	kind, host := "domain", domain
+	kind, host := kasapi.AccountHostDomain, domain
 	if subdomain != "" {
-		kind, host = "subdomain", subdomain
+		kind, host = kasapi.AccountHostSubdomain, subdomain
 	}
 	if host == "" {
 		if path != "" {

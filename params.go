@@ -6,6 +6,7 @@ package kasapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -148,6 +149,19 @@ func createdID(ret any) string {
 		return ""
 	}
 	return id
+}
+
+// setComment adds a comment a change sets; KAS requires a comment, so an
+// empty one is an error. what names the object in the error.
+func setComment(params map[string]any, key, what string, comment *string) error {
+	if comment == nil {
+		return nil
+	}
+	if strings.TrimSpace(*comment) == "" {
+		return fmt.Errorf("kasapi: %s comment must not be empty", what)
+	}
+	params[key] = *comment
+	return nil
 }
 
 // joinList renders a string list as the comma-separated parameter KAS expects.

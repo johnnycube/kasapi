@@ -145,7 +145,7 @@ func TestDatabases_Update(t *testing.T) {
 	ctx := context.Background()
 	c, rec := newFake(t, map[string]string{"update_database": "TRUE"})
 
-	if err := c.Databases.Update(ctx, Database{Login: "d0123460", Comment: "shop v2", AllowedHosts: []string{"203.0.113.7"}}); err != nil {
+	if err := c.Databases.Update(ctx, "d0123460", DatabaseUpdate{Comment: new("shop v2"), AllowedHosts: &[]string{"203.0.113.7"}}); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	got := rec.last(t, "update_database")
@@ -154,20 +154,32 @@ func TestDatabases_Update(t *testing.T) {
 	})
 	wantAbsent(t, got, "database_new_password")
 
-	// No allowed hosts is sent as the empty value, which closes access.
-	if err := c.Databases.Update(ctx, Database{Login: "d0123460", Comment: "shop"}); err != nil {
+	// An empty host list is sent as the empty value, which closes access;
+	// the comment is not set and not sent.
+	if err := c.Databases.Update(ctx, "d0123460", DatabaseUpdate{AllowedHosts: &[]string{}}); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if v, ok := rec.last(t, "update_database")["database_allowed_hosts"]; !ok || v != "" {
-		t.Fatalf("closing access must send the empty value, got %v", rec.last(t, "update_database"))
+	got = rec.last(t, "update_database")
+	if v, ok := got["database_allowed_hosts"]; !ok || v != "" {
+		t.Fatalf("closing access must send the empty value, got %v", got)
 	}
+	wantAbsent(t, got, "database_comment")
+
+	// A comment alone leaves the hosts alone.
+	if err := c.Databases.Update(ctx, "d0123460", DatabaseUpdate{Comment: new("shop")}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	wantAbsent(t, rec.last(t, "update_database"), "database_allowed_hosts")
 
 	before := rec.count("update_database")
-	if err := c.Databases.Update(ctx, Database{Comment: "x"}); err == nil {
+	if err := c.Databases.Update(ctx, "", DatabaseUpdate{Comment: new("x")}); err == nil {
 		t.Error("Update without login must fail")
 	}
-	if err := c.Databases.Update(ctx, Database{Login: "d0123460", Comment: "  "}); err == nil {
-		t.Error("Update without comment must fail")
+	if err := c.Databases.Update(ctx, "d0123460", DatabaseUpdate{Comment: new("  ")}); err == nil {
+		t.Error("Update with an empty comment must fail")
+	}
+	if err := c.Databases.Update(ctx, "d0123460", DatabaseUpdate{}); err == nil {
+		t.Error("Update without a change must fail")
 	}
 	if rec.count("update_database") != before {
 		t.Fatal("invalid input must not reach the API")
@@ -190,9 +202,10 @@ func TestDatabases_Update(t *testing.T) {
 func TestDatabases_UpdateAndDeleteFaults(t *testing.T) {
 	ctx := context.Background()
 	db := Database{Login: "d0123460", Comment: "x"}
+	change := DatabaseUpdate{Comment: &db.Comment}
 
 	c, rec := newFake(t, map[string]string{"update_database": "!nothing_to_do", "delete_database": "TRUE"})
-	if err := c.Databases.Update(ctx, db); err != nil {
+	if err := c.Databases.Update(ctx, db.Login, change); err != nil {
 		t.Errorf("Update: nothing_to_do must be success, got %v", err)
 	}
 	if err := c.Databases.UpdatePassword(ctx, db.Login, "p"); err != nil {
@@ -208,7 +221,7 @@ func TestDatabases_UpdateAndDeleteFaults(t *testing.T) {
 
 	c, _ = newFake(t, map[string]string{"update_database": "!database_login_not_found", "delete_database": "!database_login_not_found"})
 	for name, err := range map[string]error{
-		"Update": c.Databases.Update(ctx, db), "UpdatePassword": c.Databases.UpdatePassword(ctx, db.Login, "p"),
+		"Update": c.Databases.Update(ctx, db.Login, change), "UpdatePassword": c.Databases.UpdatePassword(ctx, db.Login, "p"),
 		"Delete": c.Databases.Delete(ctx, db.Login),
 	} {
 		if !errors.Is(err, ErrNotFound) {
@@ -221,7 +234,7 @@ func TestDatabases_UpdateAndDeleteFaults(t *testing.T) {
 		err  error
 		want string
 	}{
-		"Update":         {c.Databases.Update(ctx, db), "updating database d0123460"},
+		"Update":         {c.Databases.Update(ctx, db.Login, change), "updating database d0123460"},
 		"UpdatePassword": {c.Databases.UpdatePassword(ctx, db.Login, "p"), "updating password of database d0123460"},
 		"Delete":         {c.Databases.Delete(ctx, db.Login), "deleting database d0123460"},
 	} {

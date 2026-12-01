@@ -129,20 +129,29 @@ func (s *DDNSService) Create(ctx context.Context, u DDNSUser, password string) (
 	return login, nil
 }
 
-// Update replaces comment and dual-stack mode; zone and label are fixed at creation.
-func (s *DDNSService) Update(ctx context.Context, u DDNSUser) error {
-	if u.Login == "" {
+// DDNSUserUpdate changes a DDNS user; zone and label are fixed at creation.
+// Only the set fields are sent; the others keep their value at KAS.
+type DDNSUserUpdate struct {
+	Comment   *string // must not be empty when set
+	DualStack *bool
+}
+
+// Update applies the set fields of u to the DDNS user login.
+func (s *DDNSService) Update(ctx context.Context, login string, u DDNSUserUpdate) error {
+	if login == "" {
 		return errors.New("kasapi: DDNS login must not be empty")
 	}
-	if u.Comment == "" {
-		return errors.New("kasapi: DDNS comment must not be empty")
+	if u.Comment == nil && u.DualStack == nil {
+		return errors.New("kasapi: no DDNS user setting to update")
 	}
-	err := s.c.update(ctx, "update_ddnsuser", map[string]any{
-		"dyndns_login":      u.Login,
-		"dyndns_comment":    u.Comment,
-		"dyndns_dual_stack": yn(u.DualStack),
-	})
-	return wrapHostErr("updating DDNS user", u.Login, err)
+	params := map[string]any{"dyndns_login": login}
+	if err := setComment(params, "dyndns_comment", "DDNS", u.Comment); err != nil {
+		return err
+	}
+	if u.DualStack != nil {
+		params["dyndns_dual_stack"] = yn(*u.DualStack)
+	}
+	return wrapHostErr("updating DDNS user", login, s.c.update(ctx, "update_ddnsuser", params))
 }
 
 // UpdatePassword changes the password the DDNS client authenticates with.

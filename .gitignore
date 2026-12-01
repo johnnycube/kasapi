@@ -72,3 +72,6 @@ GEMINI.md
 .junie/
 .opencode/
 .github/copilot-instructions.md
+
+# Output of scripts/verify-unconsumed.sh: raw account data, never commit
+verify-*/

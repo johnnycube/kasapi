@@ -91,7 +91,7 @@ func TestMailingList_ListAndGetFaults(t *testing.T) {
 func TestMailingList_Create(t *testing.T) {
 	ctx := context.Background()
 	c, rec := newFake(t, map[string]string{"add_mailinglist": "announce-example-com"})
-	name, err := c.MailingLists.Create(ctx, "announce", "example.com", "S3cure!")
+	name, err := c.MailingLists.Create(ctx, MailingListCreate{Label: "announce", Domain: "example.com"}, "S3cure!")
 	if err != nil || name != "announce-example-com" {
 		t.Fatalf("Create: %q %v", name, err)
 	}
@@ -101,7 +101,7 @@ func TestMailingList_Create(t *testing.T) {
 
 	before := rec.count("add_mailinglist")
 	for _, args := range [][3]string{{"", "example.com", "p"}, {"a", "", "p"}, {"a b", "example.com", "p"}, {"a", "example.com", ""}} {
-		if _, err := c.MailingLists.Create(ctx, args[0], args[1], args[2]); err == nil {
+		if _, err := c.MailingLists.Create(ctx, MailingListCreate{Label: args[0], Domain: args[1]}, args[2]); err == nil {
 			t.Errorf("Create%v must fail", args)
 		}
 	}
@@ -110,12 +110,12 @@ func TestMailingList_Create(t *testing.T) {
 	}
 
 	c, _ = newFake(t, map[string]string{"add_mailinglist": "TRUE"})
-	if _, err := c.MailingLists.Create(ctx, "a", "example.com", "p"); err == nil || !strings.Contains(err.Error(), "returned no name") {
+	if _, err := c.MailingLists.Create(ctx, MailingListCreate{Label: "a", Domain: "example.com"}, "p"); err == nil || !strings.Contains(err.Error(), "returned no name") {
 		t.Fatalf("a create without name must fail, got %v", err)
 	}
 	c, _ = newFake(t, map[string]string{"add_mailinglist": "!mailinglist_already_exists"})
 	var apiErr *APIError
-	if _, err := c.MailingLists.Create(ctx, "a", "example.com", "p"); !errors.As(err, &apiErr) ||
+	if _, err := c.MailingLists.Create(ctx, MailingListCreate{Label: "a", Domain: "example.com"}, "p"); !errors.As(err, &apiErr) ||
 		!strings.Contains(err.Error(), "creating mailing list a@example.com") {
 		t.Fatalf("fault must be returned with context, got %v", err)
 	}

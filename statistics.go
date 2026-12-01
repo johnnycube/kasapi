@@ -13,8 +13,8 @@ import (
 // StatisticsService wraps the read-only KAS statistics actions (get_space,
 // get_space_usage, get_traffic).
 //
-// Response fields follow recorded KAS responses (chmmou/kasapi-cli) and are
-// not yet verified from this repository.
+// get_space (kB), get_space_usage (bytes) and get_traffic (bytes and hits)
+// are verified against a live account.
 type StatisticsService struct {
 	c *Client
 }
@@ -43,6 +43,7 @@ type DirectoryUsage struct {
 }
 
 // Traffic is the traffic of one account in one month, or on one day of it.
+// HTTPBytes and FTPBytes count bytes; FTP counters without traffic are 0.
 type Traffic struct {
 	Login string
 	Year  int
@@ -108,7 +109,8 @@ func (s *StatisticsService) SpaceUsage(ctx context.Context, dir string) ([]Direc
 }
 
 // Traffic returns the traffic of the given month; 0 selects the current year
-// or month.
+// or month. The first entry, with Day 0, is the month total; the daily
+// entries follow in order. A month without data yields an empty slice.
 func (s *StatisticsService) Traffic(ctx context.Context, year, month int) ([]Traffic, error) {
 	if year < 0 || month < 0 || month > 12 {
 		return nil, fmt.Errorf("kasapi: invalid traffic period %d-%d", year, month)
@@ -164,10 +166,6 @@ func entriesOf(ret any) []map[string]any {
 		out = append(out, m[k].(map[string]any))
 	}
 	return out
-}
-
-func asInt64(v any) int64 {
-	return int64(asFloat(v))
 }
 
 // unixTime reads a Unix timestamp; 0 or a missing value is the zero time.
