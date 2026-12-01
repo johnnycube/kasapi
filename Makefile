@@ -69,12 +69,18 @@ audit: ## vulnerabilities, licenses, tidy module graph, secrets
 # gorelease refuses a dirty tree, so it runs in a throwaway worktree of HEAD:
 # the gate checks the committed API, and work in progress does not fail it.
 apicompat: ## exported API of HEAD compatible with the latest tag (gorelease)
-	base=$$(git describe --tags --abbrev=0 2>/dev/null) || { echo "apicompat: no tag found; run git fetch --tags"; exit 1; }
+	# On a tagged commit, as in the release workflow, compare with the previous
+	# tag and propose no version: the new tag may not be on the module proxy
+	# yet, and gorelease rejects a proposed version that already exists.
+	# Against a v1 base an incompatible change still fails.
+	ref=HEAD tagged=
+	if git describe --tags --exact-match HEAD >/dev/null 2>&1; then ref=HEAD^ tagged=1; fi
+	base=$$(git describe --tags --abbrev=0 "$$ref" 2>/dev/null) || { echo "apicompat: no tag found; run git fetch --tags"; exit 1; }
 	tmp=$$(mktemp -d)
 	trap 'git worktree remove --force "$$tmp/wt" >/dev/null 2>&1; rm -rf "$$tmp"' EXIT
 	git worktree add --detach --quiet "$$tmp/wt" HEAD
 	cd "$$tmp/wt"
-	case "$$base" in
+	case "$$tagged$$base" in
 	v0.*) gorelease -base="$$base" -version=v1.0.0 ;;
 	*)    gorelease -base="$$base" ;;
 	esac
