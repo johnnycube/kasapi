@@ -293,27 +293,17 @@ func (ff *ftpFlags) register(cmd *cobra.Command) {
 	f.BoolVar(&ff.scn, "virus-scan", true, "scan uploads with ClamAV")
 }
 
-// apply sets the given flags on u.
-func (ff *ftpFlags) apply(cmd *cobra.Command, u *kasapi.FTPUser) {
+// change returns the given flags as an update.
+func (ff *ftpFlags) change(cmd *cobra.Command) kasapi.FTPUserUpdate {
 	fl := cmd.Flags()
-	if fl.Changed("path") {
-		u.Path = ff.path
-	}
-	if fl.Changed("comment") {
-		u.Comment = ff.comment
-	}
-	if fl.Changed("read") {
-		u.Read = ff.read
-	}
-	if fl.Changed("write") {
-		u.Write = ff.write
-	}
-	if fl.Changed("list") {
-		u.List = ff.list
-	}
-	if fl.Changed("virus-scan") {
-		u.VirusScan = ff.scn
-	}
+	var u kasapi.FTPUserUpdate
+	setPtrIfChanged(fl, "path", &u.Path, ff.path)
+	setPtrIfChanged(fl, "comment", &u.Comment, ff.comment)
+	setPtrIfChanged(fl, "read", &u.Read, ff.read)
+	setPtrIfChanged(fl, "write", &u.Write, ff.write)
+	setPtrIfChanged(fl, "list", &u.List, ff.list)
+	setPtrIfChanged(fl, "virus-scan", &u.VirusScan, ff.scn)
+	return u
 }
 
 func createFTPUserCmd(g *globals) *cobra.Command {
@@ -406,28 +396,25 @@ func (cf *cronFlags) register(cmd *cobra.Command) {
 	f.BoolVar(&j.Active, "active", true, "run the job")
 }
 
-// apply sets the given flags on j.
-func (cf *cronFlags) apply(cmd *cobra.Command, j *kasapi.Cronjob) {
+// change returns the given flags as an update.
+func (cf *cronFlags) change(cmd *cobra.Command) kasapi.CronjobUpdate {
+	fl := cmd.Flags()
 	src := cf.job
-	for flag, set := range map[string]func(){
-		"url":            func() { j.URL = src.URL },
-		"protocol":       func() { j.Protocol = src.Protocol },
-		"comment":        func() { j.Comment = src.Comment },
-		"minute":         func() { j.Minute = src.Minute },
-		"hour":           func() { j.Hour = src.Hour },
-		"day-of-month":   func() { j.DayOfMonth = src.DayOfMonth },
-		"month":          func() { j.Month = src.Month },
-		"day-of-week":    func() { j.DayOfWeek = src.DayOfWeek },
-		"http-user":      func() { j.HTTPUser = src.HTTPUser },
-		"mail":           func() { j.MailAddress = src.MailAddress },
-		"mail-condition": func() { j.MailCondition = src.MailCondition },
-		"mail-subject":   func() { j.MailSubject = src.MailSubject },
-		"active":         func() { j.Active = src.Active },
-	} {
-		if cmd.Flags().Changed(flag) {
-			set()
-		}
-	}
+	var u kasapi.CronjobUpdate
+	setPtrIfChanged(fl, "url", &u.URL, src.URL)
+	setPtrIfChanged(fl, "protocol", &u.Protocol, src.Protocol)
+	setPtrIfChanged(fl, "comment", &u.Comment, src.Comment)
+	setPtrIfChanged(fl, "minute", &u.Minute, src.Minute)
+	setPtrIfChanged(fl, "hour", &u.Hour, src.Hour)
+	setPtrIfChanged(fl, "day-of-month", &u.DayOfMonth, src.DayOfMonth)
+	setPtrIfChanged(fl, "month", &u.Month, src.Month)
+	setPtrIfChanged(fl, "day-of-week", &u.DayOfWeek, src.DayOfWeek)
+	setPtrIfChanged(fl, "http-user", &u.HTTPUser, src.HTTPUser)
+	setPtrIfChanged(fl, "mail", &u.MailAddress, src.MailAddress)
+	setPtrIfChanged(fl, "mail-condition", &u.MailCondition, src.MailCondition)
+	setPtrIfChanged(fl, "mail-subject", &u.MailSubject, src.MailSubject)
+	setPtrIfChanged(fl, "active", &u.Active, src.Active)
+	return u
 }
 
 // httpPassword reads the basic auth password from stdin if requested.
@@ -586,6 +573,13 @@ func updateDNSRecordCmd(g *globals) *cobra.Command {
 func setIfChanged[T any](fl *pflag.FlagSet, flag string, dst *T, v T) {
 	if fl.Changed(flag) {
 		*dst = v
+	}
+}
+
+// setPtrIfChanged points dst at v when the flag was given.
+func setPtrIfChanged[T any](fl *pflag.FlagSet, flag string, dst **T, v T) {
+	if fl.Changed(flag) {
+		*dst = &v
 	}
 }
 
@@ -964,12 +958,7 @@ func updateFTPUserCmd(g *globals) *cobra.Command {
 			kind:          "ftpuser",
 			passwordStdin: ff.passwordStdin,
 			settings: func(ctx context.Context, c *kasapi.Client, id string) error {
-				u, err := c.FTP.Get(ctx, id)
-				if err != nil {
-					return err
-				}
-				ff.apply(cmd, u)
-				return c.FTP.Update(ctx, *u)
+				return c.FTP.Update(ctx, id, ff.change(cmd))
 			},
 			password: func(ctx context.Context, c *kasapi.Client, id, pw string) error {
 				return c.FTP.UpdatePassword(ctx, id, pw)
@@ -998,14 +987,11 @@ func updateDatabaseCmd(g *globals) *cobra.Command {
 			kind:          "database",
 			passwordStdin: passwordStdin,
 			settings: func(ctx context.Context, c *kasapi.Client, id string) error {
-				db, err := c.Databases.Get(ctx, id)
-				if err != nil {
-					return err
-				}
+				var u kasapi.DatabaseUpdate
 				fl := cmd.Flags()
-				setIfChanged(fl, "comment", &db.Comment, comment)
-				setIfChanged(fl, "allowed-host", &db.AllowedHosts, nonEmpty(hosts))
-				return c.Databases.Update(ctx, *db)
+				setPtrIfChanged(fl, "comment", &u.Comment, comment)
+				setPtrIfChanged(fl, "allowed-host", &u.AllowedHosts, nonEmpty(hosts))
+				return c.Databases.Update(ctx, id, u)
 			},
 			password: func(ctx context.Context, c *kasapi.Client, id, pw string) error {
 				return c.Databases.UpdatePassword(ctx, id, pw)
@@ -1035,19 +1021,34 @@ func updateCronjobCmd(g *globals) *cobra.Command {
 			return err
 		}
 		defer cancel()
-		job, err := client.Cronjobs.Get(ctx, args[0])
-		if err != nil {
+		id := args[0]
+		u := cf.change(cmd)
+		if password != "" && u.HTTPUser == nil {
+			if u.HTTPUser, err = storedHTTPUser(ctx, client, id); err != nil {
+				return err
+			}
+		}
+		if err := client.Cronjobs.Update(ctx, id, u, password); err != nil {
 			return err
 		}
-		cf.apply(cmd, job)
-		if err := client.Cronjobs.Update(ctx, *job, password); err != nil {
-			return err
-		}
-		fmt.Printf("cronjob/%s updated\n", job.ID)
+		fmt.Printf("cronjob/%s updated\n", id)
 		return nil
 	}
 	cf.register(cmd)
 	return cmd
+}
+
+// storedHTTPUser returns the HTTP basic auth user of a cronjob. KAS takes
+// user and password together, so a new password alone goes with it.
+func storedHTTPUser(ctx context.Context, client *kasapi.Client, id string) (*string, error) {
+	job, err := client.Cronjobs.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if job.HTTPUser == "" {
+		return nil, fmt.Errorf("cronjob %s has no HTTP user; pass --http-user with the password", id)
+	}
+	return &job.HTTPUser, nil
 }
 
 func updateDDNSUserCmd(g *globals) *cobra.Command {
@@ -1062,14 +1063,11 @@ func updateDDNSUserCmd(g *globals) *cobra.Command {
 			kind:          "ddnsuser",
 			passwordStdin: passwordStdin,
 			settings: func(ctx context.Context, c *kasapi.Client, id string) error {
-				u, err := c.DDNS.Get(ctx, id)
-				if err != nil {
-					return err
-				}
+				var u kasapi.DDNSUserUpdate
 				fl := cmd.Flags()
-				setIfChanged(fl, "comment", &u.Comment, comment)
-				setIfChanged(fl, "dual-stack", &u.DualStack, dualStack)
-				return c.DDNS.Update(ctx, *u)
+				setPtrIfChanged(fl, "comment", &u.Comment, comment)
+				setPtrIfChanged(fl, "dual-stack", &u.DualStack, dualStack)
+				return c.DDNS.Update(ctx, id, u)
 			},
 			password: func(ctx context.Context, c *kasapi.Client, id, pw string) error {
 				return c.DDNS.UpdatePassword(ctx, id, pw)

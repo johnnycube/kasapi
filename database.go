@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 )
 
 // DatabaseService wraps the KAS database actions (get/add/update/delete_database).
@@ -22,8 +21,9 @@ type Database struct {
 	Comment string // free text; KAS requires one on create
 	// AllowedHosts may connect from outside: IP addresses or CIDR networks.
 	AllowedHosts []string
-	// UsedSpace as KAS reports it (used_database_space).
-	UsedSpace int
+	// UsedSpace as KAS reports it (used_database_space); the unit is not
+	// documented.
+	UsedSpace int64
 	// InProgress reports whether KAS is still applying a change.
 	InProgress bool
 }
@@ -34,7 +34,7 @@ func databaseFrom(m map[string]any) Database {
 		Login:        asString(m["database_login"]),
 		Comment:      asString(m["database_comment"]),
 		AllowedHosts: splitList(asString(m["database_allowed_hosts"])),
-		UsedSpace:    asInt(m["used_database_space"]),
+		UsedSpace:    asInt64(m["used_database_space"]),
 		InProgress:   isYes(m["in_progress"]),
 	}
 }
@@ -98,20 +98,31 @@ func (s *DatabaseService) Create(ctx context.Context, d Database, password strin
 	return login, nil
 }
 
-// Update replaces comment and allowed hosts; an empty list closes external access.
-func (s *DatabaseService) Update(ctx context.Context, d Database) error {
-	if d.Login == "" {
+// DatabaseUpdate changes a database. Only the set fields are sent; the others
+// keep their value at KAS.
+type DatabaseUpdate struct {
+	Comment *string // must not be empty when set
+	// AllowedHosts replaces the hosts that may connect from outside; an empty
+	// list closes external access.
+	AllowedHosts *[]string
+}
+
+// Update applies the set fields of u to the database login.
+func (s *DatabaseService) Update(ctx context.Context, login string, u DatabaseUpdate) error {
+	if login == "" {
 		return errors.New("kasapi: database login must not be empty")
 	}
-	if strings.TrimSpace(d.Comment) == "" {
-		return errors.New("kasapi: database comment must not be empty")
+	if u.Comment == nil && u.AllowedHosts == nil {
+		return errors.New("kasapi: no database setting to update")
 	}
-	err := s.c.update(ctx, "update_database", map[string]any{
-		"database_login":         d.Login,
-		"database_comment":       d.Comment,
-		"database_allowed_hosts": joinList(d.AllowedHosts),
-	})
-	return wrapHostErr("updating database", d.Login, err)
+	params := map[string]any{"database_login": login}
+	if err := setComment(params, "database_comment", "database", u.Comment); err != nil {
+		return err
+	}
+	if u.AllowedHosts != nil {
+		params["database_allowed_hosts"] = joinList(*u.AllowedHosts)
+	}
+	return wrapHostErr("updating database", login, s.c.update(ctx, "update_database", params))
 }
 
 // UpdatePassword changes the password of a database user.

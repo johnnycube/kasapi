@@ -18,7 +18,7 @@ func accountEntry(login string) string {
 	return entry(
 		"account_login", login, "account_password", "PLAINTEXT-PASSWORD", "account_comment", "shop",
 		"account_contact_mail", "ops@example.org", "max_webspace", "8192", "max_mail_list", "3",
-		"logging", "kurz", "logage", "7", "dns_settings", "Y", "ssh_access", "N", "account_2fa", "Y",
+		"logging", "kurz", "logage", "7", "dns_settings", "Y", "ssh_access", "N", "account_2fa", "inherited",
 	)
 }
 
@@ -32,6 +32,7 @@ func settingsXML() string {
 			kasapitest.MapItem("logging", "voll")+
 			kasapitest.MapItem("logage", "190")+
 			kasapitest.MapItem("ssh_access", "Y")+
+			kasapitest.MapItem("account_2fa", "N")+
 			kasapitest.MapItem("ssh_keys", "ssh-ed25519 AAAA one")+
 			kasapitest.MapItem("ssh_fingerprints", kasapitest.MapItem("ED25519", fp)))
 }
@@ -49,7 +50,9 @@ func TestCLI_GetAccountResources(t *testing.T) {
 		"get_accountresources": resourceXML("max_domain", "-1", "5", "-1") +
 			resourceXML("max_subdomain", "500", "15", "485"),
 		"get_server_information": entry("service", "php", "interface", "cgi-fcgi", "file_extension", "php82", "version", "8.2.9") +
-			entry("service", "os", "distribution", "ubuntu", "version", "22"),
+			entry("service", "os", "distribution", "ubuntu", "version", "22") +
+			entry("service", "information", "server_name", "dd01234", "ipv4_address", "192.0.2.10") +
+			entry("service", "ftp", "tls_fingerprint_sha1", "AA:BB", "tls_fingerprint_sha256", "CC:DD:EE"),
 		"get_space": entry("account_login", "w0123456", "used_webspace", "11947780", "max_webspace", "36454400",
 			"used_htdocs_space", "4843107", "last_calculation", "1777688517"),
 		"get_space_usage": entry("directory", "/example.com/", "bytes", "4096", "count", "1", "has_sub_dirs", "Y"),
@@ -63,13 +66,16 @@ func TestCLI_GetAccountResources(t *testing.T) {
 		names []string
 		wide  []string
 	}{
-		"acc":              {[]string{"account/w0000001"}, []string{"WEBSPACE-MB", "8192", "kurz", "shop"}},
-		"accountsettings":  {[]string{"accountsettings/w0123456"}, []string{"d012345", "LOG-AGE", "190"}},
+		"acc":              {[]string{"account/w0000001"}, []string{"WEBSPACE-MB", "8192", "kurz", "shop", "inherited"}},
+		"accountsettings":  {[]string{"accountsettings/w0123456"}, []string{"d012345", "LOG-AGE", "190", "off"}},
 		"accountresources": {[]string{"accountresource/domain", "accountresource/subdomain"}, []string{"unlimited", "485", "RESERVED"}},
-		"serverinfo":       {[]string{"serverinfo/php-8.2.9", "serverinfo/os-22"}, []string{"php82", "ubuntu"}},
-		"space":            {[]string{"space/w0123456"}, []string{"USED-KB", "11947780", "36454400", "4843107", "2026-05-02T"}},
-		"spaceusage":       {[]string{"spaceusage//example.com/"}, []string{"4096", "SUBDIRS"}},
-		"traffic":          {[]string{"traffic/w0123456/2026-05", "traffic/w0123456/2026-05-01"}, []string{"2026-05-01", "4104052", "216"}},
+		"serverinfo": {
+			[]string{"serverinfo/php-8.2.9", "serverinfo/os-22", "serverinfo/information", "serverinfo/ftp"},
+			[]string{"php82", "ubuntu", "dd01234 192.0.2.10", "SHA256 CC:DD:EE"},
+		},
+		"space":      {[]string{"space/w0123456"}, []string{"USED-KB", "11947780", "36454400", "4843107", "2026-05-02T"}},
+		"spaceusage": {[]string{"spaceusage//example.com/"}, []string{"4096", "SUBDIRS"}},
+		"traffic":    {[]string{"traffic/w0123456/2026-05", "traffic/w0123456/2026-05-01"}, []string{"2026-05-01", "4104052", "216"}},
 	} {
 		out := capture(t, "get", res, "-o", "name")
 		if strings.TrimSpace(out) != strings.Join(tc.names, "\n") {

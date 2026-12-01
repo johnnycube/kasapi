@@ -67,34 +67,74 @@ func cronjobFrom(m map[string]any) Cronjob {
 }
 
 func (j Cronjob) validate(httpPassword string) error {
-	if strings.TrimSpace(j.URL) == "" {
-		return errors.New("kasapi: cronjob URL must not be empty")
+	if err := validateCronURL(j.URL); err != nil {
+		return err
 	}
-	if strings.Contains(j.URL, "://") {
-		return fmt.Errorf("kasapi: cronjob URL %q must not carry a protocol; set Protocol instead", j.URL)
+	if err := validateCronComment(j.Comment); err != nil {
+		return err
 	}
-	if strings.TrimSpace(j.Comment) == "" {
-		return errors.New("kasapi: cronjob comment must not be empty")
+	if err := validateCronProtocol(j.Protocol); err != nil {
+		return err
 	}
-	switch j.Protocol {
-	case "", "http", "https":
-	default:
-		return fmt.Errorf("kasapi: cronjob protocol must be http or https, got %q", j.Protocol)
-	}
-	switch j.MailSubject {
-	case "", "default", "comment":
-	default:
-		return fmt.Errorf("kasapi: cronjob mail subject must be default or comment, got %q", j.MailSubject)
+	if j.MailSubject != "" {
+		if err := validateCronMailSubject(j.MailSubject); err != nil {
+			return err
+		}
 	}
 	if httpPassword != "" && j.HTTPUser == "" {
 		return errors.New("kasapi: cronjob HTTP password needs an HTTP user")
 	}
-	if j.MailAddress != "" {
-		if _, err := mail.ParseAddress(j.MailAddress); err != nil {
-			return fmt.Errorf("kasapi: invalid cronjob mail address %q: %w", j.MailAddress, err)
-		}
+	return validateCronMail(j.MailAddress)
+}
+
+func validateCronURL(url string) error {
+	if strings.TrimSpace(url) == "" {
+		return errors.New("kasapi: cronjob URL must not be empty")
+	}
+	if strings.Contains(url, "://") {
+		return fmt.Errorf("kasapi: cronjob URL %q must not carry a protocol; set Protocol instead", url)
 	}
 	return nil
+}
+
+func validateCronComment(comment string) error {
+	if strings.TrimSpace(comment) == "" {
+		return errors.New("kasapi: cronjob comment must not be empty")
+	}
+	return nil
+}
+
+func validateCronProtocol(protocol string) error {
+	switch protocol {
+	case "", "http", "https":
+		return nil
+	}
+	return fmt.Errorf("kasapi: cronjob protocol must be http or https, got %q", protocol)
+}
+
+func validateCronMailSubject(subject string) error {
+	switch subject {
+	case "default", "comment":
+		return nil
+	}
+	return fmt.Errorf("kasapi: cronjob mail subject must be default or comment, got %q", subject)
+}
+
+func validateCronMail(address string) error {
+	if address == "" {
+		return nil
+	}
+	if _, err := mail.ParseAddress(address); err != nil {
+		return fmt.Errorf("kasapi: invalid cronjob mail address %q: %w", address, err)
+	}
+	return nil
+}
+
+func orHTTPS(protocol string) string {
+	if protocol == "" {
+		return "https"
+	}
+	return protocol
 }
 
 func orStar(field string) string {
@@ -106,12 +146,8 @@ func orStar(field string) string {
 
 // params renders the request parameters Create and Update share.
 func (j Cronjob) params(httpPassword string) map[string]any {
-	protocol := j.Protocol
-	if protocol == "" {
-		protocol = "https"
-	}
 	params := map[string]any{
-		"protocol":        protocol,
+		"protocol":        orHTTPS(j.Protocol),
 		"http_url":        j.URL,
 		"cronjob_comment": j.Comment,
 		"minute":          orStar(j.Minute),
@@ -191,19 +227,127 @@ func (s *CronjobService) Create(ctx context.Context, j Cronjob, httpPassword str
 	return id, nil
 }
 
-// Update replaces the settings of j.ID. Basic auth is sent only when
-// httpPassword is given with j.HTTPUser; an empty password keeps the stored
-// one, so a job read with Get can be written back as it is.
-func (s *CronjobService) Update(ctx context.Context, j Cronjob, httpPassword string) error {
-	if j.ID == "" {
+// CronjobUpdate changes a cronjob. Only the set fields are sent; the others
+// keep their value at KAS.
+type CronjobUpdate struct {
+	Comment *string // must not be empty when set
+	// Protocol is "http" or "https"; "" means "https".
+	Protocol *string
+	// URL without the protocol; must not be empty when set.
+	URL *string
+
+	// The schedule; "" is sent as "*".
+	Minute     *string
+	Hour       *string
+	DayOfMonth *string
+	Month      *string
+	DayOfWeek  *string
+
+	// HTTPUser sets the HTTP basic auth user. KAS takes user and password
+	// together, so it needs the httpPassword argument of Update, and a
+	// password needs the user.
+	HTTPUser *string
+
+	// MailAddress receives the output of each run. A set empty value is
+	// sent as such; that KAS clears the field with it is not verified.
+	MailAddress *string
+	// MailCondition suppresses the mail when the output contains this word.
+	// A set empty value is sent as such; that KAS clears the field with it
+	// is not verified.
+	MailCondition *string
+
+	// MailSubject is "default" or "comment"; a set empty value is rejected.
+	MailSubject *string
+
+	Active *bool
+}
+
+func (u CronjobUpdate) isZero() bool {
+	for _, f := range u.stringFields() {
+		if f.value != nil {
+			return false
+		}
+	}
+	return u.Active == nil
+}
+
+// cronField is a string field of a CronjobUpdate and its request parameter.
+type cronField struct {
+	key   string
+	value *string
+}
+
+func (u CronjobUpdate) stringFields() []cronField {
+	return []cronField{
+		{"cronjob_comment", u.Comment}, {"protocol", u.Protocol}, {"http_url", u.URL},
+		{"minute", u.Minute}, {"hour", u.Hour}, {"day_of_month", u.DayOfMonth},
+		{"month", u.Month}, {"day_of_week", u.DayOfWeek}, {"http_user", u.HTTPUser},
+		{"mail_address", u.MailAddress}, {"mail_condition", u.MailCondition},
+		{"mail_subject", u.MailSubject},
+	}
+}
+
+func (u CronjobUpdate) validate(httpPassword string) error {
+	checks := []struct {
+		value *string
+		check func(string) error
+	}{
+		{u.URL, validateCronURL}, {u.Comment, validateCronComment},
+		{u.Protocol, validateCronProtocol}, {u.MailSubject, validateCronMailSubject},
+		{u.MailAddress, validateCronMail},
+	}
+	for _, c := range checks {
+		if c.value != nil {
+			if err := c.check(*c.value); err != nil {
+				return err
+			}
+		}
+	}
+	user := u.HTTPUser != nil && *u.HTTPUser != ""
+	switch {
+	case u.HTTPUser != nil && !user:
+		return errors.New("kasapi: cronjob HTTP user must not be empty when set")
+	case user && httpPassword == "":
+		return errors.New("kasapi: cronjob HTTP user needs an HTTP password")
+	case !user && httpPassword != "":
+		return errors.New("kasapi: cronjob HTTP password needs an HTTP user")
+	}
+	return nil
+}
+
+// Update applies the set fields of u to the cronjob id. httpPassword is the
+// basic auth password of u.HTTPUser; pass both or neither.
+func (s *CronjobService) Update(ctx context.Context, id string, u CronjobUpdate, httpPassword string) error {
+	if id == "" {
 		return errors.New("kasapi: cronjob id must not be empty")
 	}
-	if err := j.validate(httpPassword); err != nil {
+	if u.isZero() {
+		return errors.New("kasapi: no cronjob setting to update")
+	}
+	if err := u.validate(httpPassword); err != nil {
 		return err
 	}
-	params := j.params(httpPassword)
-	params["cronjob_id"] = j.ID
-	return wrapHostErr("updating cronjob", j.ID, s.c.update(ctx, "update_cronjob", params))
+	params := map[string]any{"cronjob_id": id}
+	for _, f := range u.stringFields() {
+		if f.value == nil {
+			continue
+		}
+		switch v := *f.value; f.key {
+		case "minute", "hour", "day_of_month", "month", "day_of_week":
+			params[f.key] = orStar(v)
+		case "protocol":
+			params[f.key] = orHTTPS(v)
+		default:
+			params[f.key] = v
+		}
+	}
+	if u.HTTPUser != nil {
+		params["http_password"] = httpPassword
+	}
+	if u.Active != nil {
+		params["is_active"] = yn(*u.Active)
+	}
+	return wrapHostErr("updating cronjob", id, s.c.update(ctx, "update_cronjob", params))
 }
 
 // Delete removes a cronjob by id.

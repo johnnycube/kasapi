@@ -43,7 +43,7 @@ func TestAccounts_ListAndGet(t *testing.T) {
 			LimitFTPUsers: 10, LimitSambaUsers: 0, LimitCronjobs: 10, LimitWBKs: 0,
 		},
 		DirectoryProtection: true, SoftwareInstall: true, DNSSettings: true, SSHAccess: true,
-		Logging: LogFull, LogAge: 999, Statistics: "de", TwoFactor: true,
+		Logging: LogFull, LogAge: 999, Statistics: "de", TwoFactor: TwoFactorOn,
 	}
 	if !reflect.DeepEqual(accounts[0], want) {
 		t.Fatalf("got %+v\nwant %+v", accounts[0], want)
@@ -93,7 +93,7 @@ func TestAccounts_Create(t *testing.T) {
 		DirectoryProtection: new(true), SoftwareInstall: new(false), DNSSettings: new(true),
 		KASAccessForbidden: new(false),
 	}
-	login, err := c.Accounts.Create(ctx, AccountHost{Kind: "subdomain", Label: "share", Parent: "example.com", Path: "/share/"}, ch, "kas-pw", "ftp-pw")
+	login, err := c.Accounts.Create(ctx, AccountHost{Kind: AccountHostSubdomain, Label: "share", Parent: "example.com", Path: "/share/"}, ch, "kas-pw", "ftp-pw")
 	if err != nil || login != "w0000005" {
 		t.Fatalf("Create: %q %v", login, err)
 	}
@@ -123,7 +123,7 @@ func TestAccounts_Create(t *testing.T) {
 	}{
 		"no password":     {AccountHost{}, AccountChange{}, ""},
 		"bad kind":        {AccountHost{Kind: "wildcard", Label: "a", Parent: "b"}, AccountChange{}, "k"},
-		"no label":        {AccountHost{Kind: "domain", Parent: "de"}, AccountChange{}, "k"},
+		"no label":        {AccountHost{Kind: AccountHostDomain, Parent: "de"}, AccountChange{}, "k"},
 		"fields, no kind": {AccountHost{Label: "a"}, AccountChange{}, "k"},
 		"bad limit":       {AccountHost{}, AccountChange{Limits: map[AccountLimit]int{"max_foo": 1}}, "k"},
 		"negative limit":  {AccountHost{}, AccountChange{Limits: map[AccountLimit]int{LimitDomains: -1}}, "k"},
@@ -252,6 +252,9 @@ func settingsXML() string {
 			kasapitest.MapItem("ssh_fingerprints", kasapitest.MapItem("RSA", fp)+kasapitest.MapItem("ED25519", fp))+
 			kasapitest.MapItem("server", "d012345")+
 			kasapitest.MapItem("account_2fa", "N")+
+			// Panel preferences KAS sends along; they are not mapped.
+			kasapitest.MapItem("user_prefs", kasapitest.MapItem("expandableTables", kasapitest.MapItem("subdomains", "")))+
+			kasapitest.MapItem("show_direct_links_ftpuser", "Y")+
 			kasapitest.MapItem("in_progress", "FALSE"))
 }
 
@@ -270,7 +273,7 @@ func TestAccounts_Settings(t *testing.T) {
 			{"ED25519", "MD5", "1a:2b"}, {"ED25519", "SHA256", "AbCd"},
 			{"RSA", "MD5", "1a:2b"}, {"RSA", "SHA256", "AbCd"},
 		},
-		Logging: LogShort, LogAge: 7, Statistics: "0", ShowPassword: true,
+		Logging: LogShort, LogAge: 7, Statistics: "0", ShowPassword: true, TwoFactor: TwoFactorOff,
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v\nwant %+v", s, want)
@@ -366,11 +369,25 @@ func TestAccounts_Resources(t *testing.T) {
 	}
 }
 
+func TestAccounts_TwoFactorMode(t *testing.T) {
+	// KAS reports "inherited" for a subaccount and Y or N for the main
+	// account; any other value is kept as it is.
+	for raw, want := range map[string]TwoFactorMode{
+		"Y": TwoFactorOn, "N": TwoFactorOff, "inherited": TwoFactorInherited, "": "", "later": "later",
+	} {
+		if got := subaccountFrom(map[string]any{"account_2fa": raw}).TwoFactor; got != want {
+			t.Errorf("account_2fa %q: got %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestAccounts_ServerInfo(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newFake(t, map[string]string{"get_server_information": entry("service", "mysql", "version", "10.6.12", "version_type", "server") +
 		entry("service", "php", "interface", "cgi-fcgi", "file_extension", "php82", "version", "8.2.9") +
-		entry("service", "os", "distribution", "ubuntu", "version", "22")})
+		entry("service", "os", "distribution", "ubuntu", "version", "22") +
+		entry("service", "information", "server_name", "dd01234", "ipv4_address", "192.0.2.10") +
+		entry("service", "ftp", "tls_fingerprint_sha1", "AA:BB", "tls_fingerprint_sha256", "CC:DD:EE")})
 	got, err := c.Accounts.ServerInfo(ctx)
 	if err != nil {
 		t.Fatalf("ServerInfo: %v", err)
@@ -379,6 +396,8 @@ func TestAccounts_ServerInfo(t *testing.T) {
 		{Service: "mysql", Version: "10.6.12", VersionType: "server"},
 		{Service: "php", Version: "8.2.9", Interface: "cgi-fcgi", FileExtension: "php82"},
 		{Service: "os", Version: "22", Distribution: "ubuntu"},
+		{Service: "information", ServerName: "dd01234", IPv4Address: "192.0.2.10"},
+		{Service: "ftp", TLSFingerprintSHA1: "AA:BB", TLSFingerprintSHA256: "CC:DD:EE"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)

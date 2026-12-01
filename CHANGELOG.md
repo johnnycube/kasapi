@@ -1,5 +1,113 @@
 # Changelog
 
+## v1.0.0 — 2026-12-01
+
+The first stable release. From here on, semantic versioning covers the
+exported API of `kasapi` and `kasapitest`: `errors.Is`/`errors.As` against the
+sentinels and `*APIError`, the types, fields and method signatures. Error
+text beyond the `kasapi: ` prefix, `internal/` and the `kascli` command line
+are outside the promise. `make apicompat`, part of `make check`, runs
+gorelease against the latest tag and fails on an incompatible change.
+
+Breaking:
+
+- `FTP.Update`, `Databases.Update`, `DDNS.Update` and `Cronjobs.Update` take
+  the identifier and a change struct — `FTPUserUpdate`, `DatabaseUpdate`,
+  `DDNSUserUpdate`, `CronjobUpdate` — whose fields are pointers. Only the set
+  fields are sent. Before, they sent every field of the object, so a field
+  the caller left at its zero value reset the setting at KAS, and every field
+  added later would have done the same to existing callers. `Create` is
+  unchanged.
+
+  ```go
+  // v0.7
+  err = c.FTP.Update(ctx, kasapi.FTPUser{Login: login, Path: "/web/", Comment: "deploy",
+      Read: true, Write: false, List: true, VirusScan: true})
+  // v1.0: name what changes; the rest keeps its value
+  err = c.FTP.Update(ctx, login, kasapi.FTPUserUpdate{Write: new(false)})
+
+  // v0.7
+  err = c.Cronjobs.Update(ctx, job, "")
+  // v1.0: name what changes; the HTTP user and password stay as they are
+  err = c.Cronjobs.Update(ctx, job.ID, kasapi.CronjobUpdate{Active: new(false)}, "")
+
+  // v1.0, rotating the HTTP password: user and password go together
+  err = c.Cronjobs.Update(ctx, job.ID, kasapi.CronjobUpdate{
+      HTTPUser: &job.HTTPUser,
+  }, newPassword)
+  ```
+
+  An empty change struct is an error instead of a request. A set empty
+  comment or URL is rejected before anything is sent. `CronjobUpdate.HTTPUser`
+  and the password argument must be given together — to rotate the password,
+  set `HTTPUser` to the stored user.
+- `AccountHost.Kind` is an `AccountHostKind` with the constants
+  `AccountHostNone`, `AccountHostDomain` and `AccountHostSubdomain`. Untyped
+  string constants still compile; a `string` variable needs a conversion.
+- `Database.UsedSpace` is an `int64`, like the other sizes.
+- `MailingLists.Create` takes a `MailingListCreate{Label, Domain}` and the
+  password: `Create(ctx, "announce", "example.com", pw)` becomes
+  `Create(ctx, kasapi.MailingListCreate{Label: "announce", Domain: "example.com"}, pw)`.
+  The request is unchanged. KAS refused every live attempt with the
+  undocumented fault `no_active_listen_owner_found`; the struct lets a
+  parameter that turns out to be needed arrive in 1.x as an optional field.
+- `kasapitest.Server.WriteFault` is gone. A `Handler` reports a fault through
+  its fault code; nothing outside the package could call `WriteFault`
+  usefully.
+- `Subaccount.TwoFactor` and `AccountSettings.TwoFactor` are a
+  `TwoFactorMode` instead of a `bool`: `TwoFactorOn` (`Y`), `TwoFactorOff`
+  (`N`) or `TwoFactorInherited` — what KAS reports for a subaccount, which a
+  `bool` read as off. Any other value KAS reports is kept as it is.
+  `a.TwoFactor` becomes `a.TwoFactor == kasapi.TwoFactorOn`.
+
+Added:
+
+- `ServerComponent` carries the two further entries `get_server_information`
+  returns: `ServerName` and `IPv4Address` for the service `information`,
+  `TLSFingerprintSHA1` and `TLSFingerprintSHA256` of the FTP certificate for
+  the service `ftp`.
+
+Changed:
+
+- `kascli update ftpuser|database|ddnsuser|cronjob` sends only the given
+  flags and no longer reads the object first. The one exception is `update
+  cronjob --http-password-stdin` without `--http-user`, which reads the job to
+  keep its stored user;
+  `--http-user` without a password is an error, since KAS takes them as a
+  pair.
+- `kasapitest` escapes the fault code a `Handler` returns.
+- `kascli get accounts|accountsettings` shows two-factor as `on`, `off` or
+  `inherited`; `kascli get serverinfo` lists the server name and address and
+  the FTP certificate fingerprint.
+
+Documentation:
+
+- The package documentation states the error policy; `Exec` documents how
+  parameters are encoded and the shapes of its result; `Config.AuthType`
+  documents the SHA1 default and that `kas_auth_type_disabled` calls for
+  `AuthPlain`.
+- `kasapitest.MapItem` documents that key and value are inserted verbatim;
+  `Envelope` documents its use for raw-response tests.
+- A `KasFloodDelay` of `0` is treated like a missing one: the client waits
+  its 2 s default. `kasapitest.Server.FloodDelay` notes that `"0"` therefore
+  slows tests down instead of speeding them up.
+- The README names the services production use verifies and the ones whose
+  notes stay; `scripts/verify-unconsumed.sh` records the read-only responses
+  that verify the rest. A run against a live account confirmed the response
+  fields of `get_accounts` (including the `max_mail_list` and `max_databases`
+  aliases), `get_accountsettings`, `get_accountresources`,
+  `get_server_information`, `get_space` (kB), `get_space_usage` (bytes) and
+  `get_directoryprotection`; their notes are gone. A second run with
+  throwaway objects confirmed `get_databases` and `get_sambausers`, that
+  `add_sambauser` takes `samba_password` (the docs name
+  `samba_new_password`), and the layout of `get_traffic`: the month total
+  first as Day 0, then the days, FTP counters without traffic empty, an
+  empty month an empty response. The separator of several SSH keys, mailing
+  lists and the unit of `used_database_space` remain unverified; creating a
+  mailing list failed with the undocumented fault
+  `no_active_listen_owner_found`, also with active mailboxes on the list's
+  domain, so MailingLists is the one service never exercised live.
+
 ## v0.7.0 — 2026-11-29
 
 Additive; v0.6.0 code compiles unchanged. Two fixes change which error a

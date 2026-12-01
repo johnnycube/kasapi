@@ -224,38 +224,61 @@ func TestCronjobs_Create(t *testing.T) {
 	}
 }
 
-func TestCronjobs_UpdateRoundTrip(t *testing.T) {
-	// The stored HTTP password must survive a read-modify-write.
+func TestCronjobs_Update(t *testing.T) {
 	ctx := context.Background()
-	c, rec := newFake(t, map[string]string{"get_cronjobs": cronjobEntry("325208"), "update_cronjob": "TRUE"})
+	c, rec := newFake(t, map[string]string{"update_cronjob": "TRUE"})
 
-	job, err := c.Cronjobs.Get(ctx, "325208")
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	job.Active = false
-	if err := c.Cronjobs.Update(ctx, *job, ""); err != nil {
+	// Only the set fields are sent; the stored HTTP credentials stay.
+	if err := c.Cronjobs.Update(ctx, "325208", CronjobUpdate{Active: new(false)}, ""); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	got := rec.last(t, "update_cronjob")
-	wantParams(t, got, map[string]string{
-		"cronjob_id": "325208", "is_active": "N", "minute": "59", "hour": "*/1",
-		"mail_address": "cronjob@example.com", "mail_subject": "comment",
-	})
-	wantAbsent(t, got, "http_user", "http_password")
+	if len(got) != 2 {
+		t.Errorf("only id and is_active may be sent, got %v", got)
+	}
+	wantParams(t, got, map[string]string{"cronjob_id": "325208", "is_active": "N"})
 
-	// New credentials are sent together.
-	if err := c.Cronjobs.Update(ctx, *job, "n3w"); err != nil {
+	// Every field maps to its parameter; empty schedule fields are "*" and an
+	// empty protocol is https.
+	err := c.Cronjobs.Update(ctx, "325208", CronjobUpdate{
+		Comment: new("nightly"), Protocol: new(""), URL: new("example.com/cron.php"),
+		Minute: new("30"), Hour: new(""), DayOfMonth: new("1"), Month: new("*/2"), DayOfWeek: new("0"),
+		HTTPUser: new("cron"), MailAddress: new("ops@example.com"), MailCondition: new("OK"),
+		MailSubject: new("comment"), Active: new(true),
+	}, "n3w")
+	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	wantParams(t, rec.last(t, "update_cronjob"), map[string]string{"http_user": "cron", "http_password": "n3w"})
+	wantParams(t, rec.last(t, "update_cronjob"), map[string]string{
+		"cronjob_id": "325208", "cronjob_comment": "nightly", "protocol": "https",
+		"http_url": "example.com/cron.php", "minute": "30", "hour": "*", "day_of_month": "1",
+		"month": "*/2", "day_of_week": "0", "http_user": "cron", "http_password": "n3w",
+		"mail_address": "ops@example.com", "mail_condition": "OK", "mail_subject": "comment",
+		"is_active": "Y",
+	})
 
 	before := rec.count("update_cronjob")
-	if err := c.Cronjobs.Update(ctx, Cronjob{URL: "x", Comment: "job"}, ""); err == nil {
-		t.Error("Update without id must fail")
-	}
-	if err := c.Cronjobs.Update(ctx, Cronjob{ID: "1", Comment: "job"}, ""); err == nil {
-		t.Error("Update without URL must fail")
+	for name, tc := range map[string]struct {
+		id       string
+		u        CronjobUpdate
+		password string
+	}{
+		"no id":                 {"", CronjobUpdate{Active: new(true)}, ""},
+		"no change":             {"1", CronjobUpdate{}, ""},
+		"password alone":        {"1", CronjobUpdate{}, "pw"},
+		"empty URL":             {"1", CronjobUpdate{URL: new(" ")}, ""},
+		"URL with protocol":     {"1", CronjobUpdate{URL: new("https://example.com/")}, ""},
+		"empty comment":         {"1", CronjobUpdate{Comment: new("")}, ""},
+		"bad protocol":          {"1", CronjobUpdate{Protocol: new("ftp")}, ""},
+		"empty mail subject":    {"1", CronjobUpdate{MailSubject: new("")}, ""},
+		"bad mail address":      {"1", CronjobUpdate{MailAddress: new("not an address")}, ""},
+		"user without password": {"1", CronjobUpdate{HTTPUser: new("cron")}, ""},
+		"empty user":            {"1", CronjobUpdate{HTTPUser: new("")}, "pw"},
+		"password without user": {"1", CronjobUpdate{Active: new(true)}, "pw"},
+	} {
+		if err := c.Cronjobs.Update(ctx, tc.id, tc.u, tc.password); err == nil {
+			t.Errorf("Update with %s must fail", name)
+		}
 	}
 	if rec.count("update_cronjob") != before {
 		t.Fatal("invalid input must not reach the API")
@@ -265,9 +288,10 @@ func TestCronjobs_UpdateRoundTrip(t *testing.T) {
 func TestCronjobs_UpdateAndDeleteFaults(t *testing.T) {
 	ctx := context.Background()
 	job := Cronjob{ID: "325208", URL: "x", Comment: "job"}
+	change := CronjobUpdate{Comment: &job.Comment}
 
 	c, rec := newFake(t, map[string]string{"update_cronjob": "!nothing_to_do", "delete_cronjob": "TRUE"})
-	if err := c.Cronjobs.Update(ctx, job, ""); err != nil {
+	if err := c.Cronjobs.Update(ctx, job.ID, change, ""); err != nil {
 		t.Errorf("Update: nothing_to_do must be success, got %v", err)
 	}
 	if err := c.Cronjobs.Delete(ctx, job.ID); err != nil {
@@ -279,7 +303,7 @@ func TestCronjobs_UpdateAndDeleteFaults(t *testing.T) {
 	}
 
 	c, _ = newFake(t, map[string]string{"update_cronjob": "!cronjob_not_found", "delete_cronjob": "!cronjob_id_not_found"})
-	if err := c.Cronjobs.Update(ctx, job, ""); !errors.Is(err, ErrNotFound) {
+	if err := c.Cronjobs.Update(ctx, job.ID, change, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Update: expected ErrNotFound, got %v", err)
 	}
 	if err := c.Cronjobs.Delete(ctx, job.ID); !errors.Is(err, ErrNotFound) {
@@ -287,7 +311,7 @@ func TestCronjobs_UpdateAndDeleteFaults(t *testing.T) {
 	}
 
 	c, _ = newFake(t, map[string]string{"update_cronjob": "!minute_syntax_incorrect", "delete_cronjob": "!in_progress"})
-	if err := c.Cronjobs.Update(ctx, job, ""); err == nil || !strings.Contains(err.Error(), "updating cronjob 325208") {
+	if err := c.Cronjobs.Update(ctx, job.ID, change, ""); err == nil || !strings.Contains(err.Error(), "updating cronjob 325208") {
 		t.Errorf("Update fault: %v", err)
 	}
 	if err := c.Cronjobs.Delete(ctx, job.ID); err == nil || errors.Is(err, ErrNotFound) ||

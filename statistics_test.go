@@ -83,19 +83,27 @@ func TestStatistics_SpaceUsage(t *testing.T) {
 
 func TestStatistics_Traffic(t *testing.T) {
 	ctx := context.Background()
-	month := kasapitest.MapItem("account_login", "w0000001") + kasapitest.MapItem("year", "2026") +
-		kasapitest.MapItem("month", "05") + kasapitest.MapItem("http_traffic", "4104052") +
-		kasapitest.MapItem("ftp_traffic", "") + kasapitest.MapItem("http_hits", "216") +
-		kasapitest.MapItem("ftp_hits", "") + kasapitest.MapItem("comment", "summary")
-	day := month + kasapitest.MapItem("day", "01")
-	c, rec := newFake(t, map[string]string{"get_traffic": kasapitest.MapItem("01", day) + kasapitest.MapItem("0", month)})
+	// The layout of a live response: "0" is the month total without a day,
+	// "01".. the days; FTP counters without traffic are empty.
+	counters := func(httpBytes, httpHits, ftpBytes, ftpHits string) string {
+		return kasapitest.MapItem("account_login", "w0000001") + kasapitest.MapItem("year", "2026") +
+			kasapitest.MapItem("month", "05") + kasapitest.MapItem("http_traffic", httpBytes) +
+			kasapitest.MapItem("http_hits", httpHits) + kasapitest.MapItem("ftp_traffic", ftpBytes) +
+			kasapitest.MapItem("ftp_hits", ftpHits)
+	}
+	total := counters("5000", "30", "700", "2") + kasapitest.MapItem("comment", "traffic summary for 2026-05")
+	day1 := counters("3000", "20", "", "") + kasapitest.MapItem("day", "01")
+	day2 := counters("2000", "10", "700", "2") + kasapitest.MapItem("day", "02")
+	c, rec := newFake(t, map[string]string{"get_traffic": kasapitest.MapItem("0", total) +
+		kasapitest.MapItem("02", day2) + kasapitest.MapItem("01", day1)})
 	got, err := c.Statistics.Traffic(ctx, 2026, 5)
 	if err != nil {
 		t.Fatalf("Traffic: %v", err)
 	}
 	want := []Traffic{
-		{Login: "w0000001", Year: 2026, Month: 5, HTTPBytes: 4104052, HTTPHits: 216},
-		{Login: "w0000001", Year: 2026, Month: 5, Day: 1, HTTPBytes: 4104052, HTTPHits: 216},
+		{Login: "w0000001", Year: 2026, Month: 5, HTTPBytes: 5000, HTTPHits: 30, FTPBytes: 700, FTPHits: 2},
+		{Login: "w0000001", Year: 2026, Month: 5, Day: 1, HTTPBytes: 3000, HTTPHits: 20},
+		{Login: "w0000001", Year: 2026, Month: 5, Day: 2, HTTPBytes: 2000, HTTPHits: 10, FTPBytes: 700, FTPHits: 2},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
@@ -113,8 +121,9 @@ func TestStatistics_Traffic(t *testing.T) {
 			t.Errorf("Traffic%v must fail", p)
 		}
 	}
+	// A month without data is an empty string.
 	c, _ = newFake(t, map[string]string{"get_traffic": ""})
-	if got, err := c.Statistics.Traffic(ctx, 0, 0); err != nil || len(got) != 0 {
+	if got, err := c.Statistics.Traffic(ctx, 0, 0); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("empty: %v %v", got, err)
 	}
 	c, _ = newFake(t, map[string]string{"get_traffic": "!kas_error"})

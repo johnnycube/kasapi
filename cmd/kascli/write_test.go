@@ -523,21 +523,20 @@ func TestCLI_UpdateFTPUser(t *testing.T) {
 	if strings.TrimSpace(out) != "ftpuser/f0000001 updated" {
 		t.Fatalf("output: %q", out)
 	}
-	// The user is read first: what no flag names keeps its value.
+	// Only the given flags are sent; flag defaults do not overwrite the user.
 	got := rec.last(t, "update_ftpuser")
-	wantParams(t, got, map[string]string{
-		"ftp_login": "f0000001", "ftp_comment": "deploy", "ftp_path": "/logs/",
-		"ftp_permission_read": "Y", "ftp_permission_write": "Y", "ftp_permission_list": "Y",
-		"ftp_virus_clamav": "Y",
-	})
-	wantAbsent(t, got, "ftp_new_password")
+	wantParams(t, got, map[string]string{"ftp_login": "f0000001", "ftp_comment": "deploy", "ftp_permission_write": "Y"})
+	wantAbsent(t, got, "ftp_new_password", "ftp_path", "ftp_permission_read", "ftp_permission_list", "ftp_virus_clamav")
+	if rec.count("get_ftpusers") != 0 {
+		t.Fatal("an update must not read the user first")
+	}
 
 	capture(t, "update", "ftp", "f0000001", "--read=false", "--list=false", "--virus-scan=false", "--path", "/web/")
-	wantParams(t, rec.last(t, "update_ftpuser"), map[string]string{
-		"ftp_path": "/web/", "ftp_comment": "log reader",
-		"ftp_permission_read": "N", "ftp_permission_write": "N", "ftp_permission_list": "N",
-		"ftp_virus_clamav": "N",
+	got = rec.last(t, "update_ftpuser")
+	wantParams(t, got, map[string]string{
+		"ftp_path": "/web/", "ftp_permission_read": "N", "ftp_permission_list": "N", "ftp_virus_clamav": "N",
 	})
+	wantAbsent(t, got, "ftp_comment", "ftp_permission_write")
 
 	// A password change alone does not read or rewrite the settings.
 	gets, updates := rec.count("get_ftpusers"), rec.count("update_ftpuser")
@@ -558,9 +557,11 @@ func TestCLI_UpdateFTPUser(t *testing.T) {
 		t.Fatal("settings and password are two requests")
 	}
 
-	wantErr(t, "not found", "update", "ftp", "f0000009", "--comment", "x")
 	setStdin(t, "")
 	wantErr(t, "reading input", "update", "ftp", "f0000001", "--password-stdin")
+
+	setupFake(t, map[string]string{"update_ftpuser": "!ftp_login_not_found"})
+	wantErr(t, "not found", "update", "ftp", "f0000009", "--comment", "x")
 }
 
 func TestCLI_UpdateDatabase(t *testing.T) {
@@ -574,13 +575,13 @@ func TestCLI_UpdateDatabase(t *testing.T) {
 	if strings.TrimSpace(out) != "database/d0123460 updated" {
 		t.Fatalf("output: %q", out)
 	}
-	wantParams(t, rec.last(t, "update_database"), map[string]string{
-		"database_login": "d0123460", "database_comment": "shop v2", "database_allowed_hosts": "203.0.113.7",
-	})
+	got := rec.last(t, "update_database")
+	wantParams(t, got, map[string]string{"database_login": "d0123460", "database_comment": "shop v2"})
+	wantAbsent(t, got, "database_allowed_hosts")
 
 	capture(t, "update", "db", "d0123460", "--allowed-host", "")
-	got := rec.last(t, "update_database")
-	wantParams(t, got, map[string]string{"database_comment": "shop"})
+	got = rec.last(t, "update_database")
+	wantAbsent(t, got, "database_comment")
 	if v, ok := got["database_allowed_hosts"]; !ok || v != "" {
 		t.Fatalf(`--allowed-host "" must close external access, got %v`, got)
 	}
@@ -598,9 +599,11 @@ func TestCLI_UpdateDatabase(t *testing.T) {
 	setStdin(t, "N3w!pass\n")
 	capture(t, "update", "db", "d0123460", "--comment", "both", "--password-stdin")
 
-	wantErr(t, "not found", "update", "db", "d0000000", "--comment", "x")
 	setStdin(t, "")
 	wantErr(t, "reading input", "update", "db", "d0123460", "--password-stdin")
+
+	setupFake(t, map[string]string{"update_database": "!database_login_not_found"})
+	wantErr(t, "not found", "update", "db", "d0000000", "--comment", "x")
 }
 
 func TestCLI_UpdateCronjob(t *testing.T) {
@@ -617,14 +620,19 @@ func TestCLI_UpdateCronjob(t *testing.T) {
 	if strings.TrimSpace(out) != "cronjob/325208 updated" {
 		t.Fatalf("output: %q", out)
 	}
-	// Flag defaults must not overwrite the job.
+	// Only the given flags are sent; flag defaults must not overwrite the job.
 	got := rec.last(t, "update_cronjob")
-	wantParams(t, got, map[string]string{
-		"cronjob_id": "325208", "is_active": "N", "minute": "59", "hour": "*/1",
-		"http_url": "example.com/cron.php", "cronjob_comment": "hourly",
-		"mail_address": "ops@example.com", "mail_condition": "OK", "mail_subject": "comment",
-	})
-	wantAbsent(t, got, "http_user", "http_password")
+	wantParams(t, got, map[string]string{"cronjob_id": "325208", "is_active": "N"})
+	wantAbsent(t, got, "minute", "hour", "http_url", "cronjob_comment", "protocol",
+		"mail_address", "mail_condition", "mail_subject", "http_user", "http_password")
+	if rec.count("get_cronjobs") != 0 {
+		t.Fatal("an update must not read the job first")
+	}
+
+	// A new HTTP password alone goes with the stored user.
+	setStdin(t, "rotated\n")
+	capture(t, "update", "cj", "325208", "--http-password-stdin")
+	wantParams(t, rec.last(t, "update_cronjob"), map[string]string{"http_user": "cron", "http_password": "rotated"})
 
 	setStdin(t, "n3w-basic-auth\n")
 	capture(t, "update", "cronjob", "325208", "--url", "example.com/new.php", "--protocol", "http",
@@ -636,12 +644,25 @@ func TestCLI_UpdateCronjob(t *testing.T) {
 		"minute": "0", "hour": "4", "day_of_month": "1", "month": "6", "day_of_week": "0",
 		"http_user": "bot", "http_password": "n3w-basic-auth",
 		"mail_address": "dev@example.com", "mail_condition": "DONE", "mail_subject": "default",
-		"is_active": "Y",
 	})
 
-	wantErr(t, "not found", "update", "cj", "1", "--active=false")
+	wantErr(t, "needs an HTTP password", "update", "cj", "325208", "--http-user", "bot")
 	setStdin(t, "")
 	wantErr(t, "reading input", "update", "cj", "325208", "--http-password-stdin")
+
+	setupFake(t, map[string]string{"update_cronjob": "!cronjob_not_found", "get_cronjobs": ""})
+	wantErr(t, "not found", "update", "cj", "1", "--active=false")
+	setStdin(t, "pw\n")
+	wantErr(t, "not found", "update", "cj", "1", "--http-password-stdin")
+
+	// A password alone on a job without an HTTP user names the missing flag.
+	setupFake(t, map[string]string{
+		"get_cronjobs": entry("cronjob_id", "325209", "cronjob_comment", "nightly", "protocol", "https",
+			"http_url", "example.com/cron.php", "minute", "0", "hour", "3", "day_of_month", "*",
+			"month", "*", "day_of_week", "*", "is_active", "Y"),
+	})
+	setStdin(t, "pw\n")
+	wantErr(t, "pass --http-user", "update", "cj", "325209", "--http-password-stdin")
 }
 
 func TestCLI_UpdateDDNSUser(t *testing.T) {
@@ -656,12 +677,14 @@ func TestCLI_UpdateDDNSUser(t *testing.T) {
 	if strings.TrimSpace(out) != "ddnsuser/dyn0000002 updated" {
 		t.Fatalf("output: %q", out)
 	}
-	// Dual stack keeps its value: the flag default must not switch it off.
-	wantParams(t, rec.last(t, "update_ddnsuser"), map[string]string{
-		"dyndns_login": "dyn0000002", "dyndns_comment": "moved", "dyndns_dual_stack": "Y",
-	})
+	// Dual stack is not sent: the flag default must not switch it off.
+	got := rec.last(t, "update_ddnsuser")
+	wantParams(t, got, map[string]string{"dyndns_login": "dyn0000002", "dyndns_comment": "moved"})
+	wantAbsent(t, got, "dyndns_dual_stack")
 	capture(t, "update", "ddns", "dyn0000002", "--dual-stack=false")
-	wantParams(t, rec.last(t, "update_ddnsuser"), map[string]string{"dyndns_comment": "at home", "dyndns_dual_stack": "N"})
+	got = rec.last(t, "update_ddnsuser")
+	wantParams(t, got, map[string]string{"dyndns_dual_stack": "N"})
+	wantAbsent(t, got, "dyndns_comment")
 
 	gets := rec.count("get_ddnsusers")
 	setStdin(t, "N3w!pass\n")
@@ -669,16 +692,18 @@ func TestCLI_UpdateDDNSUser(t *testing.T) {
 	if rec.count("get_ddnsusers") != gets {
 		t.Fatal("a password change must not read the user")
 	}
-	got := rec.last(t, "update_ddnsuser")
+	got = rec.last(t, "update_ddnsuser")
 	wantParams(t, got, map[string]string{"dyndns_login": "dyn0000002", "dyndns_password": "N3w!pass"})
 	wantAbsent(t, got, "dyndns_comment", "dyndns_dual_stack")
 
 	setStdin(t, "N3w!pass\n")
 	capture(t, "update", "ddns", "dyn0000002", "--comment", "both", "--password-stdin")
 
-	wantErr(t, "not found", "update", "ddns", "dyn0000009", "--comment", "x")
 	setStdin(t, "")
 	wantErr(t, "reading input", "update", "ddns", "dyn0000002", "--password-stdin")
+
+	setupFake(t, map[string]string{"update_ddnsuser": "!dyndns_login_not_found"})
+	wantErr(t, "not found", "update", "ddns", "dyn0000009", "--comment", "x")
 }
 
 func TestCLI_WriteFaultsSurface(t *testing.T) {

@@ -260,7 +260,7 @@ func getDatabases(r getRequest) (listing, error) {
 			return row{
 				name:      "database/" + d.Login,
 				cells:     []string{d.Login, d.Comment, strings.Join(d.AllowedHosts, ",")},
-				wideCells: []string{d.Name, strconv.Itoa(d.UsedSpace)},
+				wideCells: []string{d.Name, strconv.FormatInt(d.UsedSpace, 10)},
 				object: map[string]any{
 					"login": d.Login, "name": d.Name, "comment": d.Comment,
 					"allowedHosts": anySlice(d.AllowedHosts), "usedSpace": d.UsedSpace,

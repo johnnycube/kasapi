@@ -16,6 +16,11 @@
 // start with "kasapi: ". Service methods wrap them with the operation as
 // context, e.g. `listing DNS records for "example.com": kasapi: zone_not_found`.
 //
+// Classify errors with errors.Is and errors.As against the exported sentinels
+// and *APIError, whose Code is the KAS fault code. These are part of the API;
+// the error text beyond the "kasapi: " prefix is not and may change in any
+// release.
+//
 // Unofficial: not affiliated with all-inkl.com (Neue Medien Münnich GmbH).
 package kasapi
 
@@ -34,7 +39,9 @@ import (
 )
 
 const (
-	DefaultAPIEndpoint  = "https://kasapi.kasserver.com/soap/KasApi.php"
+	// DefaultAPIEndpoint is the KasApi endpoint a Config without APIEndpoint uses.
+	DefaultAPIEndpoint = "https://kasapi.kasserver.com/soap/KasApi.php"
+	// DefaultAuthEndpoint is the KasAuth endpoint a Config without AuthEndpoint uses.
 	DefaultAuthEndpoint = "https://kasapi.kasserver.com/soap/KasAuth.php"
 
 	apiNamespace  = "https://kasserver.com/soap/KasApi.php"
@@ -50,6 +57,7 @@ type APIError struct {
 	Code string
 }
 
+// Error returns the fault code with the package prefix, e.g. "kasapi: zone_not_found".
 func (e *APIError) Error() string { return "kasapi: " + e.Code }
 
 // Is reports whether the fault belongs to the class of target: ErrNotFound for
@@ -100,6 +108,10 @@ const (
 type Config struct {
 	Login    string // KAS login, e.g. "w0123456"
 	Password string // account or API password
+	// AuthType selects how KasAuth receives the password; the default is
+	// AuthSHA1. An account that answers with the kas_auth_type_disabled fault
+	// does not accept that method; use AuthPlain for it. Over TLS both are
+	// equally secure; SHA1 only avoids sending the password in plain text.
 	AuthType AuthType
 
 	// OTP supplies the one-time PIN for 2FA accounts on every session handshake.
@@ -284,6 +296,12 @@ func (c *Client) unlock() { <-c.sem }
 // Exec runs an arbitrary KAS action with the given request parameters and
 // returns its ReturnInfo as a generic value. It is the single entry point all
 // typed services build on, and the escape hatch for un-wrapped actions.
+//
+// The parameters are encoded as JSON, so their values are strings, numbers,
+// booleans or nested maps and slices; KAS flags take "Y" and "N". The result
+// is decoded from the SOAP-encoded PHP structure KAS returns: an apache Map is
+// a map[string]any, a SOAP-ENC array a []any and a scalar a string, numbers
+// and flags included. A nil params is sent as no parameters.
 //
 // Expired sessions trigger one transparent re-authentication; "flood_protection"
 // faults are retried with bounded backoff.

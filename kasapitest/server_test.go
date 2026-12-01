@@ -222,3 +222,14 @@ func TestServer_EscapesAction(t *testing.T) {
 		t.Fatalf("response is not well-formed XML: %v", err)
 	}
 }
+
+func TestServer_EscapesFaultCode(t *testing.T) {
+	s := New(t, func(string, map[string]any) (string, string) { return "", "bad_<code>&" })
+	status, body := post(t, s.APIURL(), map[string]any{"kas_auth_data": "session-token-1", "kas_action": "x"})
+	if status != http.StatusInternalServerError || !strings.Contains(body, "<faultstring>bad_&lt;code&gt;&amp;</faultstring>") {
+		t.Fatalf("the fault code must be escaped: %d %s", status, body)
+	}
+	if err := xml.Unmarshal([]byte(body), new(struct{})); err != nil {
+		t.Fatalf("fault is not well-formed XML: %v", err)
+	}
+}

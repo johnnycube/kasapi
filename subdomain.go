@@ -11,8 +11,6 @@ import (
 )
 
 // SubdomainService wraps the KAS subdomain actions (get/add/update/delete_subdomain).
-// As with mail, verify the parameter names against the KAS panel docs before
-// relying on them.
 type SubdomainService struct {
 	c *Client
 }

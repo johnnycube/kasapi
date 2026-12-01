@@ -20,9 +20,7 @@ import (
 // forwards, outgoing (sender) aliases as the mail_sender_alias list of a
 // mailbox — see MailAccount.SenderAliases.
 //
-// Parameter names follow the KAS panel docs (Tools -> KAS API); verify them
-// against a live get_mailaccounts / get_mailforwards response before relying on
-// them. The one-d spelling "adress(es)" is the API's, not a typo.
+// The one-d spelling "adress(es)" in parameter names is the API's, not a typo.
 type MailService struct {
 	c *Client
 }
@@ -434,6 +432,8 @@ type MailFilter struct {
 	Action string
 }
 
+// String renders the filter as the KAS filter parameter takes it: the name,
+// followed by ":action" when Action is set, e.g. "spamc_move:move=Junk".
 func (f MailFilter) String() string {
 	if f.Action == "" {
 		return f.Name
@@ -557,6 +557,7 @@ func mailForwardFrom(m map[string]any) MailForward {
 	return fw
 }
 
+// Source returns the address the forward receives mail for, LocalPart@Domain.
 func (f MailForward) Source() string { return f.LocalPart + "@" + f.Domain }
 
 // ListForwards returns all mail forwards of the KAS account.

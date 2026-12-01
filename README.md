@@ -30,9 +30,11 @@ The client is one layer over the raw API, with typed services on top:
 - **Transport.** SOAP envelope construction, the `KasAuth` session handshake
   (SHA1 by default, plain optional), transparent re-authentication when a
   session expires, and the generic decoder that turns KAS's SOAP-encoded PHP
-  structures into `map[string]any` / `[]any`. SHA1 is what the KAS protocol
-  mandates, not a security property: the digest is as good as the password,
-  and TLS carries the security.
+  structures into `map[string]any` / `[]any`. SHA1 is not a security
+  property: the digest is as good as the password, and TLS carries the
+  security either way — SHA1 only keeps the plain password off the wire. An
+  account that answers `kas_auth_type_disabled` does not accept SHA1; set
+  `AuthType: kasapi.AuthPlain` for it.
 - **Two-factor authentication.** `Config.OTP` is a callback that supplies the
   one-time PIN. It runs on every handshake — a session that expires needs a
   fresh PIN, so a static value would not survive re-authentication.
@@ -40,6 +42,8 @@ The client is one layer over the raw API, with typed services on top:
   elapse before the next request. The client honors it, serializes calls, and
   retries `flood_protection` faults with bounded backoff. A fault and the
   `KasAuth` handshake report no delay, so the client waits 2 s after them.
+  A response that reports `0`, or no delay at all, gets the same 2 s — a
+  missing or zero value is read as "unknown", never as "no wait".
   Large batches apply slowly by design — that is the API's constraint, not
   the client's.
 - **`Client.Exec`.** One entry point that runs any KAS action with raw
@@ -234,12 +238,15 @@ Part of `MailAccount`.
 - **`Login`** — KAS-assigned, e.g. `f0123456`; the identifier.
 - **`Path`** — directory the login is confined to; empty means `/`.
 - **`Comment`** — free text. KAS requires one.
-- **`Read`**, **`Write`**, **`List`** — the permissions. They are sent as
-  given, so the zero value grants nothing.
+- **`Read`**, **`Write`**, **`List`** — the permissions. `Create` sends them
+  as given, so the zero value grants nothing.
 - **`VirusScan`** — scans uploads with ClamAV.
 - **`MainUser`** — *read-only*. The account's own login, which cannot be
   deleted.
 - **`InProgress`** — *read-only*.
+
+`Update` takes the login and an `FTPUserUpdate` whose fields are pointers:
+only the set ones are sent, the rest keeps its value at KAS.
 
 ### Database
 
@@ -251,7 +258,12 @@ kascli: `databases` (`db`).
 - **`Comment`** — free text. KAS requires one.
 - **`AllowedHosts`** — hosts that may connect from outside: IP addresses or
   CIDR networks. Empty closes external access.
-- **`UsedSpace`**, **`InProgress`** — *read-only*.
+- **`UsedSpace`**, **`InProgress`** — *read-only*. KAS does not document the
+  unit of `UsedSpace`.
+
+`Update` takes the login and a `DatabaseUpdate` with pointer fields; an
+unset field is not sent, and a set empty `AllowedHosts` closes external
+access.
 
 ### Cronjob
 
@@ -265,13 +277,17 @@ kascli: `databases` (`db`).
 - **`Minute`**, **`Hour`**, **`DayOfMonth`**, **`Month`**, **`DayOfWeek`** —
   the schedule: a number, `*`, or a step such as `*/15`. Empty is sent as `*`.
 - **`HTTPUser`** — the HTTP basic auth user. Its password is an argument of
-  `Create` and `Update`, never part of the object. `Update` sends the pair
-  only when the password is given, so a job read with `Get` keeps its stored
-  password when written back.
+  `Create` and `Update`, never part of the object.
 - **`MailAddress`** — receives the output of each run.
 - **`MailCondition`** — no mail when the output contains this word.
 - **`MailSubject`** — `default` or `comment`.
-- **`Active`** — sent as given, so the zero value is an inactive job.
+- **`Active`** — `Create` sends it as given, so the zero value is an inactive
+  job.
+
+`Update` takes the id and a `CronjobUpdate` with pointer fields; only the set
+ones are sent. KAS takes the basic auth user and password together, so
+`CronjobUpdate.HTTPUser` and the password argument go as a pair — to change
+the password alone, set `HTTPUser` to the stored user.
 
 ### DDNSUser
 
@@ -286,6 +302,9 @@ kascli: `databases` (`db`).
   client sets it.
 - **`TargetIPv6`** — *read-only*; only the DDNS client sets it.
 - **`DualStack`** — lets the host carry an A and an AAAA record.
+
+`Update` takes the login and a `DDNSUserUpdate` (`Comment`, `DualStack`, both
+pointers); only the set fields are sent.
 
 ### DNSRecord
 
@@ -321,10 +340,21 @@ than guess if several identical records match.
   Majordomo configuration file. Only `Get` reports them; `List` leaves them
   empty.
 
-`Update` takes a `MailingListUpdate` whose fields are pointers, so that an
-unset list stays as it is and an empty list removes all entries. KAS takes
-both address lists newline-separated, so an address with a line break is
-rejected.
+`Create` takes a `MailingListCreate` (`Label`, `Domain`) and the list
+password. `Update` takes a `MailingListUpdate` whose fields are pointers, so
+that an unset list stays as it is and an empty list removes all entries. KAS
+takes both address lists newline-separated, so an address with a line break
+is rejected.
+
+MailingLists is the one service never exercised against a live account.
+`add_mailinglist` documents name, domain and password, and kasapi sends
+exactly those; KAS still answered every attempt with the undocumented fault
+`no_active_listen_owner_found`, also with active mailboxes on the list's
+domain. The cause is probably a setting of the account or the KAS panel. The
+response fields follow recorded responses, and whether `update_mailinglist`
+needs `Config` on every call — its docs say so — is open.
+`MailingListCreate` is a struct so that a parameter KAS turns out to need can
+be added in a 1.x release as an optional field.
 
 ### DirectoryProtection
 
@@ -369,13 +399,16 @@ reseller account; `get_accounts` lists those of the logged-in account.
   **`KASAccessForbidden`**, **`SSHAccess`** — what the account may do.
 - **`Logging`** (`LogFull`, `LogShort`, `LogNoIP`, `LogNone`), **`LogAge`**
   in days, **`Statistics`**, **`ShowPassword`**.
-- **`TwoFactor`**, **`InProgress`**.
+- **`TwoFactor`** — `TwoFactorOn`, `TwoFactorOff` or `TwoFactorInherited`;
+  a subaccount reports inherited, following the account above it.
+- **`InProgress`**.
 
 `AccountChange` creates or changes one. Its fields are pointers, and
 `Limits` sends only the given entries, so an update changes exactly what is
 set — a limit missing from a response is never sent back as 0. `Create`
-also takes an `AccountHost` (`Kind` `"domain"`, `"subdomain"` or `""`, with
-`Label`, `Parent` and `Path`) and the KAS and FTP passwords of the new
+also takes an `AccountHost` (`Kind` `AccountHostDomain`,
+`AccountHostSubdomain` or `AccountHostNone`, with `Label`, `Parent` and
+`Path`) and the KAS and FTP passwords of the new
 account. `UpdateSSH` turns SSH access on or off and replaces the public keys;
 only a main account may call it.
 
@@ -394,7 +427,10 @@ only a main account may call it.
   unlimited.
 - **`ServerComponent`** — one entry of the server information: a PHP version
   with the `FileExtension` that selects it (e.g. `php82`), the database
-  server, or the operating system.
+  server, the operating system, the server's `ServerName` and `IPv4Address`
+  (service `information`), or the `TLSFingerprintSHA1` and
+  `TLSFingerprintSHA256` of the FTP certificate (service `ftp`), which an
+  FTPS client can pin.
 
 ### Statistics
 
@@ -465,13 +501,22 @@ login, err := client.FTP.Create(ctx, kasapi.FTPUser{
     Path: "/logs/", Comment: "log reader", Read: true, List: true,
 }, password)
 
+// Revoke write access; every other setting stays as it is.
+err = client.FTP.Update(ctx, login, kasapi.FTPUserUpdate{Write: new(false)})
+
 // Any action without a typed wrapper:
 ret, err := client.Exec(ctx, "get_softwareinstall", map[string]any{})
 ```
 
-Structs that describe a whole object — `FTPUser`, `Cronjob` — are sent as
-given. Their zero value grants no permission and leaves a cronjob inactive,
-so set what the object needs.
+`Create` sends the object as given: the zero value of `FTPUser` grants no
+permission and that of `Cronjob` is an inactive job, so set what the object
+needs. The `Update` methods of FTP, Databases, DDNS, Cronjobs, Subdomains,
+Domains, TLS, MailingLists and Accounts take a change struct whose fields are
+pointers and send only the set ones, so a field nobody named keeps its value
+at KAS.
+
+`Exec` sends the parameters as JSON and returns the decoded `ReturnInfo`: an
+apache Map is a `map[string]any`, an array a `[]any`, a scalar a `string`.
 
 ## kascli
 
@@ -556,10 +601,21 @@ The raw `exec` verb doubles as the way to confirm KAS field names against a
 real account. It redacts the passwords and the TLS private key KAS returns in
 `get_*` responses; `--raw` prints them. Request parameters follow the
 [KAS API documentation](https://kasapi.kasserver.com/dokumentation/phpdoc/);
-response fields follow recorded KAS responses. Neither is checked against a
-live account yet, so the verification notes in the source stay. The same
-holds for `session_2fa`: it is documented for `add_session` and sent to
-`KasAuth` on that basis.
+response fields follow recorded KAS responses. DNS, Mail, Subdomains,
+Domains, TLS, FTP, Databases, Cronjobs and DDNS run in production through
+terraform-provider-allinkl and cert-manager-webhook-all-inkl. Accounts,
+Statistics, MailingLists, Samba and DirectoryProtection have no such user.
+A live account confirmed what they read for accounts, server information,
+storage, traffic, directory protection and Samba users, and that
+`add_sambauser` takes `samba_password`. Mailing lists could not be created
+on that account (see [MailingList](#mailinglist)), so they, the separator of
+several SSH keys and the unit of `Database.UsedSpace` keep their
+verification notes — `scripts/verify-unconsumed.sh` records the responses
+to compare. `session_2fa` is documented for `add_session` and sent to
+`KasAuth` on that basis, unverified against an account with 2FA.
+
+The command line itself is not covered by semantic versioning: commands,
+flags and output may change in any release.
 
 `kascli` is built on [cobra](https://github.com/spf13/cobra) (commands,
 `--help` trees and shell completion via `kascli completion <shell>`),
@@ -583,7 +639,13 @@ handling, and every `kascli` command. `kasapitest` provides an in-process
 fake KAS server for use in downstream tests without credentials; it answers
 in the layout of a real response, request echo included. Set `Server.OTP` to
 make it require a one-time PIN and `Server.FloodDelay` to change the delay
-it reports.
+it reports. Keep `FloodDelay` above zero: `"0"` makes the client fall back to
+its 2 s default after every call, which turns a sub-second test into minutes.
+The default `"0.01"` is what fast tests want. A `Handler` answers with the `ReturnInfo` XML, which
+`kasapitest.MapItem` builds pair by pair. `MapItem` inserts key and value
+verbatim so that values can nest — escape text that may contain `<`, `>` or
+`&`, such as TXT data, with `xml.EscapeText` first. `kasapitest.Envelope`
+wraps raw XML for a test that serves its own responses.
 
 ## Extending
 
@@ -628,9 +690,26 @@ All of them run through `Client.Exec` and `kascli exec`.
 
 Releases follow semantic versioning. The promise covers the exported API of
 `kasapi` and `kasapitest`; `internal/` and the `kascli` command line are
-outside it. The library builds with the two most recent Go releases; the
-`go` directive in `go.mod` names the older one, which is the minimum for
-modules that import it.
+outside it. `make check` enforces it: `make apicompat` runs
+[gorelease](https://pkg.go.dev/golang.org/x/exp/cmd/gorelease) against the
+latest tag and fails on an incompatible change.
+
+- **Errors** — `errors.Is` and `errors.As` against the exported sentinels and
+  `*APIError`, whose `Code` is the KAS fault code, are part of the API. The
+  error text beyond the `kasapi: ` prefix is not; match on it and a release
+  may break you.
+- **Updates** — a field added later to a struct an `Update` method sends is
+  a pointer, or is sent only when set. Code written against an older release
+  thus never resets a setting it does not know.
+- **Wire fixes** — where a verification note marks a KAS parameter or field
+  name as unverified, correcting the name is a bug fix, not a breaking
+  change. MailingLists is the service this matters for most: it is part of
+  the promise but has never run against a live account, so a parameter KAS
+  turns out to need arrives as an optional `MailingListCreate` field.
+- **Go versions** — the library builds with the two most recent Go releases;
+  the `go` directive in `go.mod` names the older one, which is the minimum
+  for modules that import it. Raising it as Go releases is part of a minor
+  release.
 
 ## License
 

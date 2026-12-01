@@ -156,20 +156,45 @@ func TestFTP_Update(t *testing.T) {
 	ctx := context.Background()
 	c, rec := newFake(t, map[string]string{"update_ftpuser": "TRUE"})
 
-	err := c.FTP.Update(ctx, FTPUser{Login: "f0000001", Path: "/web/", Comment: "deploy", Read: true, Write: true, List: true, VirusScan: true})
+	err := c.FTP.Update(ctx, "f0000001", FTPUserUpdate{
+		Path: new("/web/"), Comment: new("deploy"), Read: new(true), Write: new(false), List: new(true), VirusScan: new(true),
+	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	got := rec.last(t, "update_ftpuser")
 	wantParams(t, got, map[string]string{
 		"ftp_login": "f0000001", "ftp_path": "/web/", "ftp_comment": "deploy",
-		"ftp_permission_read": "Y", "ftp_permission_write": "Y", "ftp_permission_list": "Y",
+		"ftp_permission_read": "Y", "ftp_permission_write": "N", "ftp_permission_list": "Y",
 		"ftp_virus_clamav": "Y",
 	})
 	wantAbsent(t, got, "ftp_new_password", "ftp_password")
 
-	if err := c.FTP.Update(ctx, FTPUser{Comment: "x"}); err == nil {
-		t.Error("Update without login must fail")
+	// Only the set fields are sent; an empty path is the root.
+	if err := c.FTP.Update(ctx, "f0000001", FTPUserUpdate{Path: new(""), Write: new(true)}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	got = rec.last(t, "update_ftpuser")
+	if len(got) != 3 {
+		t.Errorf("only login, path and write may be sent, got %v", got)
+	}
+	wantParams(t, got, map[string]string{"ftp_login": "f0000001", "ftp_path": "/", "ftp_permission_write": "Y"})
+
+	before := rec.count("update_ftpuser")
+	for name, tc := range map[string]struct {
+		login string
+		u     FTPUserUpdate
+	}{
+		"no login":      {"", FTPUserUpdate{Comment: new("x")}},
+		"no change":     {"f0000001", FTPUserUpdate{}},
+		"empty comment": {"f0000001", FTPUserUpdate{Comment: new(" ")}},
+	} {
+		if err := c.FTP.Update(ctx, tc.login, tc.u); err == nil {
+			t.Errorf("Update with %s must fail", name)
+		}
+	}
+	if rec.count("update_ftpuser") != before {
+		t.Fatal("invalid input must not reach the API")
 	}
 
 	if err := c.FTP.UpdatePassword(ctx, "f0000001", "N3w!pass"); err != nil {
@@ -189,9 +214,10 @@ func TestFTP_Update(t *testing.T) {
 func TestFTP_UpdateAndDeleteFaults(t *testing.T) {
 	ctx := context.Background()
 	u := FTPUser{Login: "f0000001", Comment: "x"}
+	change := FTPUserUpdate{Comment: &u.Comment}
 
 	c, _ := newFake(t, map[string]string{"update_ftpuser": "!nothing_to_do", "delete_ftpuser": "TRUE"})
-	if err := c.FTP.Update(ctx, u); err != nil {
+	if err := c.FTP.Update(ctx, u.Login, change); err != nil {
 		t.Errorf("Update: nothing_to_do must be success, got %v", err)
 	}
 	if err := c.FTP.UpdatePassword(ctx, u.Login, "p"); err != nil {
@@ -206,7 +232,7 @@ func TestFTP_UpdateAndDeleteFaults(t *testing.T) {
 
 	c, _ = newFake(t, map[string]string{"update_ftpuser": "!ftp_login_not_found", "delete_ftpuser": "!ftp_login_not_found"})
 	for name, err := range map[string]error{
-		"Update": c.FTP.Update(ctx, u), "UpdatePassword": c.FTP.UpdatePassword(ctx, u.Login, "p"),
+		"Update": c.FTP.Update(ctx, u.Login, change), "UpdatePassword": c.FTP.UpdatePassword(ctx, u.Login, "p"),
 		"Delete": c.FTP.Delete(ctx, u.Login),
 	} {
 		if !errors.Is(err, ErrNotFound) {
@@ -219,7 +245,7 @@ func TestFTP_UpdateAndDeleteFaults(t *testing.T) {
 		err  error
 		want string
 	}{
-		"Update":         {c.FTP.Update(ctx, u), "updating FTP user f0000001"},
+		"Update":         {c.FTP.Update(ctx, u.Login, change), "updating FTP user f0000001"},
 		"UpdatePassword": {c.FTP.UpdatePassword(ctx, u.Login, "p"), "updating password of FTP user f0000001"},
 		"Delete":         {c.FTP.Delete(ctx, u.Login), "deleting FTP user f0000001"},
 	} {

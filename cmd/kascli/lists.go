@@ -112,7 +112,7 @@ func createMailingListCmd(g *globals) *cobra.Command {
 			return err
 		}
 		defer cancel()
-		name, err := client.MailingLists.Create(ctx, label, domain, password)
+		name, err := client.MailingLists.Create(ctx, kasapi.MailingListCreate{Label: label, Domain: domain}, password)
 		if err != nil {
 			return err
 		}

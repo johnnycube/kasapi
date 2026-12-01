@@ -80,8 +80,7 @@ func (s *SambaService) Create(ctx context.Context, u SambaUser, password string)
 	ret, err := s.c.Exec(ctx, "add_sambauser", map[string]any{
 		"samba_path":    u.Path,
 		"samba_comment": u.Comment,
-		// The docs name it samba_new_password; the recorded KAS response of
-		// chmmou/kasapi-cli shows samba_password. Not yet verified from here.
+		// The docs name it samba_new_password; KAS takes samba_password.
 		"samba_password": password,
 	})
 	if err != nil {
