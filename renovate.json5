@@ -20,6 +20,9 @@
     'customManagers:makefileVersions',
     'customManagers:githubActionsVersions',
   ],
+  // Everything merges by itself once every check is green, majors included.
+  automerge: true,
+  platformAutomerge: false,
 
   // Hook revisions in .pre-commit-config.yaml.
   'pre-commit': {
@@ -58,12 +61,6 @@
       groupName: 'go dependencies (non-major)',
     },
     {
-      description: 'Major Go updates stay individual PRs for explicit review.',
-      matchManagers: ['gomod'],
-      matchUpdateTypes: ['major'],
-      dependencyDashboardApproval: true,
-    },
-    {
       description: 'Go toolchain bumps (go directive) are individual PRs; they can change vet/gofmt behavior.',
       matchManagers: ['gomod'],
       matchDepTypes: ['golang'],
@@ -71,13 +68,6 @@
       // Renovate does not bump the go directive unless told to.
       rangeStrategy: 'bump',
       dependencyDashboardApproval: true,
-    },
-    {
-      description: 'GitHub Actions: digest/non-major bumps are low risk behind a green CI gate - automerge once checks pass.',
-      matchManagers: ['github-actions'],
-      matchUpdateTypes: ['minor', 'patch', 'pin', 'digest'],
-      automerge: true,
-      platformAutomerge: true,
     },
   ],
 
