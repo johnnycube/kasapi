@@ -3,6 +3,8 @@
 default_install_hook_types: [pre-commit, commit-msg, pre-push]
 default_stages: [pre-commit]
 fail_fast: false
+# Third-party files of the website, kept byte for byte.
+exclude: ^site/(_vendor|shared/assets/vendor)/
 
 repos:
   # Hygiene (prek built-ins, offline)
@@ -25,6 +27,7 @@ repos:
       - id: check-symlinks
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
+        exclude: ^site/shared/a11y-check\.mjs$   # the same file in other repositories, started with node
       - id: detect-private-key
         exclude: ^domain_test\.go$   # a bare PEM header, to test that the key is not mapped
       - id: no-commit-to-branch

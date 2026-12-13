@@ -2,3 +2,7 @@
 *.sh text eol=lf
 *.bat text eol=crlf
 *.{png,jpg,jpeg,gif,webp,ico,icns,pdf,woff,woff2,ttf,otf,jar,keystore,zip,gz,tgz,7z,mp3,mp4,wav,ogg,so,dylib,dll,exe,bin} binary
+
+# The website: the vendored theme and search library do not count as this repository's languages, and stay byte for byte
+site/_vendor/** -text linguist-vendored
+site/shared/assets/vendor/** -text linguist-vendored
