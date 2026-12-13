@@ -1,0 +1,22 @@
+{{- /* The version picker in the navbar. A <details>, so it works without JavaScript and with the keyboard. */ -}}
+{{- $versions := partial "docs/versions.html" . -}}
+{{- $current := dict }}{{ range $versions }}{{ if .current }}{{ $current = . }}{{ end }}{{ end -}}
+{{- if $current -}}
+<details class="docs-version{{ if not $current.latest }} docs-version-old{{ end }}">
+  <summary aria-label="Version {{ $current.short }}{{ if $current.latest }}, latest{{ end }}. Choose another version">
+    <span>{{ if eq $current.name "next" }}next{{ else }}{{ $current.name }}{{ end }}</span>
+    <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+  </summary>
+  <ul role="list">
+    {{- range $versions }}
+    <li><a href="{{ .url }}"{{ if .current }} aria-current="true"{{ end }}>
+      <span>{{ .short }}</span>
+      <span class="docs-version-note">{{ if eq .name "next" }}unreleased{{ else }}{{ .patch }}{{ if .latest }}, latest{{ end }}{{ end }}</span>
+    </a></li>
+    {{- end }}
+    {{- range hugo.Sites }}{{ if .Version.IsDefault }}{{ with .GetPage "/versions" }}
+    <li class="docs-version-all"><a href="{{ .RelPermalink }}">All versions</a></li>
+    {{- end }}{{ end }}{{ end }}
+  </ul>
+</details>
+{{- end -}}

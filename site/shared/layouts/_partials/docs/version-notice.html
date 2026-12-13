@@ -1,0 +1,15 @@
+{{- /* Above the text of a page that does not belong to the latest version: which version it is, and the way out. */ -}}
+{{- if not site.Version.IsDefault -}}
+  {{- range partial "docs/versions.html" . -}}
+    {{- if .latest }}
+<p class="docs-notice" role="note">
+  {{- if eq site.Version.Name "next" -}}
+    You are reading the docs of the next release. The latest release is <a href="{{ .url }}">{{ site.Title }} {{ .patch }}</a>.
+  {{- else -}}
+    You are reading the docs of {{ site.Title }} {{ partial "docs/release.html" . }}. The latest release is {{ .patch }}:
+    <a href="{{ .url }}">{{ if .same }}this page in {{ .short }}{{ else }}its docs{{ end }}</a>.
+  {{- end -}}
+</p>
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

@@ -1,0 +1,5 @@
+{{- /* The page with this path ("/security") in the latest version, the one at the root of the site; false if there is none. */ -}}
+{{- $path := . -}}
+{{- $page := false -}}
+{{- range hugo.Sites }}{{ if .Version.IsDefault }}{{ with .GetPage $path }}{{ $page = . }}{{ end }}{{ end }}{{ end -}}
+{{- return $page -}}

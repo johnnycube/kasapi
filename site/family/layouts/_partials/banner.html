@@ -1,0 +1,15 @@
+{{- /*
+  The bar over the navbar: the hub and the four tools, on every page of every site. It stands in the place of Hextra's
+  announcement banner. params.family.tool says which one this site is: hub, or the id of a tool in data/family.yaml.
+*/ -}}
+{{- $current := partial "family/current.html" . -}}
+{{- $state := cond .IsHome "page" "true" -}}
+<nav class="fam-bar" aria-label="Tools for all-inkl.com">
+  <ul role="list">
+    {{- $hub := merge hugo.Data.family.hub (dict "id" "hub") }}
+    {{- range slice $hub | append hugo.Data.family.tools }}
+    <li class="fam-bar-{{ .id }}"><a href="{{ .path }}"{{ if eq .id $current }} aria-current="{{ $state }}"{{ end }}>
+      {{- partial "family/mark.html" .id }}<span>{{ .name }}</span></a></li>
+    {{- end }}
+  </ul>
+</nav>

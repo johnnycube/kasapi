@@ -1,0 +1,15 @@
+{{- /*
+  One record in the notation of one tool. Context: a dict of tool and record (entries of data/family.yaml); heading,
+  the tag of the title; link, whether a link to the tool's site stands below.
+*/ -}}
+{{- $tool := .tool -}}
+{{- $way := index $tool .record.id -}}
+{{- $heading := .heading | default "h2" -}}
+{{- printf `<%s class="fam-way-title">%s</%s>` $heading $tool.title $heading | safeHTML }}
+<p class="fam-way-text">{{ partial "family/fields.html" ($way.text | markdownify) }}</p>
+{{- with $way.code }}
+<pre class="fam-paper" tabindex="0" role="region" aria-label="{{ $.record.name }} {{ $.record.type }}: {{ $tool.title }}"><code>{{ partial "family/fields.html" (htmlEscape (strings.TrimSpace .)) }}</code></pre>
+{{- end }}
+{{- if .link }}
+<p class="fam-way-link"><a href="{{ $tool.path }}">{{ $tool.summary }}</a></p>
+{{- end -}}

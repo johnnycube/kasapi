@@ -24,6 +24,10 @@
   automerge: true,
   platformAutomerge: false,
 
+  // The theme of the website is pinned in site/go.mod and vendored in
+  // site/_vendor/; an update there needs a look at the overrides in site/shared/.
+  ignorePaths: ['site/**'],
+
   // Hook revisions in .pre-commit-config.yaml.
   'pre-commit': {
     enabled: true,

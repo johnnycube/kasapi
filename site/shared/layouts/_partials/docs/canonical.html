@@ -1,0 +1,6 @@
+{{- /* The address that stands for this page in search engines: the same page in the latest version, if it has one. */ -}}
+{{- $url := .Permalink -}}
+{{- with .Params.canonical }}{{ $url = . }}{{ else -}}
+  {{- range .Rotate "version" }}{{ if .Site.Version.IsDefault }}{{ $url = .Permalink }}{{ end }}{{ end -}}
+{{- end -}}
+{{- return $url -}}

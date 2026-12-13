@@ -1,0 +1,160 @@
+# Gitea Actions: build and check the two websites of this repository on pushes to main and on pull requests that touch
+# them, deploy them on release tags. site/ is kasapi's docs, hub/ the start page in front of the four tools for
+# all-inkl.com. The site always describes a released version (site/shared/README.md), so a manual run from main can
+# publish a corrected page between two releases. It also publishes what is not kept per version, as it is on main
+# then: hugo.yaml, layouts/ and assets/. versions.py labels stops a run that does not fit the release tags. The deploy
+# jobs are imported from johnny/build and receive the built sites as artifacts; they never see this repository's
+# source.
+# GitHub ignores this directory; Gitea reads it instead of .github/workflows.
+#
+# Five sites from four repositories share the domain allinkl.johanneskueber.com:
+#
+#   /               hub/ of this repository
+#   /kasapi/        site/ of this repository
+#   /terraform/     terraform-provider-allinkl
+#   /cert-manager/  cert-manager-webhook-all-inkl
+#   /external-dns/  external-dns-webhook-all-inkl
+#
+# DEPLOY_REMOTE_PATH is the root directory of the domain in all four repositories, and `subpath` names the directory
+# below it that a job deploys into. The deploy runs rsync --delete, so the hub's job excludes the four directories:
+# without that it would remove the other sites. hub/check.sh compares the list with the tools in family.yaml. Both
+# inputs need johnny/build v12.
+#
+# rsync creates the last directory of its target and none above it. So the hub, which creates the directory of the
+# domain, is deployed first, and the other three repositories deploy after the first run of this one.
+#
+# Secrets, stored under these exact names (Gitea does not deliver literal values from the `secrets:` block below):
+#   DEPLOY_SSH_HOST, DEPLOY_SSH_USER, DEPLOY_SSH_PRIVATE_KEY, DEPLOY_SSH_HOST_KEY   on the `github` organisation
+#   DEPLOY_REMOTE_PATH   on this repository: /www/htdocs/<account>/allinkl.johanneskueber.com/ with the trailing slash
+
+name: Website
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths: ['site/**', 'hub/**', 'cmd/kascli/**', '.gitea/workflows/site.yml', 'LICENSE']
+  workflow_dispatch:
+
+# A newer push cancels the build of an older one on the same branch or pull request. Runs that deploy (a tag, a manual
+# run) share one group of their own and are never cancelled: a push to main must not stop rsync halfway, and two
+# deploys must not write to the same directory at once.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && 'deploy' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
+
+# Principle of least privilege
+permissions:
+  contents: read
+
+jobs:
+  build-site:
+    name: Build kasapi's docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUNNER_TOOL_CACHE: /toolcache
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # versions.py labels reads the release tags
+          persist-credentials: false
+
+      - name: Setup Hugo
+        uses: peaceiris/actions-hugo@d1c81a15d4e6dca7086a17b9c2565cb70fd576bf # v3
+        with:
+          hugo-version: '0.171.1'
+          extended: true
+
+      - name: Setup Go
+        # site/check-extra.sh compares the kascli reference with the command
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Newest patch of every version, from the tags
+        # fails when a new minor was tagged without its docs
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: python3 site/shared/versions.py labels
+
+      - name: Build and check the docs
+        run: site/shared/check.sh
+
+      - name: Upload the built docs
+        # NOT actions/upload-artifact: the official v4 action detects Gitea
+        # as GHES and aborts. This fork is the same action with that check removed.
+        uses: https://github.com/christopherhx/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7 # v4
+        with:
+          name: site
+          path: site/public/
+          retention-days: 1
+          if-no-files-found: error
+
+  build-hub:
+    name: Build the hub
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUNNER_TOOL_CACHE: /toolcache
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Hugo
+        uses: peaceiris/actions-hugo@d1c81a15d4e6dca7086a17b9c2565cb70fd576bf # v3
+        with:
+          hugo-version: '0.171.1'
+          extended: true
+
+      - name: Build and check the hub
+        run: hub/check.sh
+
+      - name: Upload the built hub
+        uses: https://github.com/christopherhx/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7 # v4
+        with:
+          name: hub
+          path: hub/public/
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy-site:
+    name: Deploy kasapi's docs
+    needs: [build-site, deploy-hub] # the hub creates the directory above kasapi/
+    # On v* release tags and on a manual run, never on a push to main or a pull request.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    uses: johnny/build/.gitea/workflows/deploy-static-page.yaml@v12 # zizmor: ignore[unpinned-uses] own workflow on this Gitea, tag under our control
+    with:
+      artifact-name: site
+      subpath: kasapi/
+    secrets:
+      SSH_SERVER: ${{ secrets.DEPLOY_SSH_HOST }}
+      SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+      SSH_HOST_KEY: ${{ secrets.DEPLOY_SSH_HOST_KEY }}
+      DEPLOY_REMOTE_PATH: ${{ secrets.DEPLOY_REMOTE_PATH }}
+
+  deploy-hub:
+    name: Deploy the hub
+    needs: build-hub
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    uses: johnny/build/.gitea/workflows/deploy-static-page.yaml@v12 # zizmor: ignore[unpinned-uses] own workflow on this Gitea, tag under our control
+    with:
+      artifact-name: hub
+      exclude: | # the other sites of the domain; rsync --delete would remove them
+        /kasapi/
+        /terraform/
+        /cert-manager/
+        /external-dns/
+    secrets:
+      SSH_SERVER: ${{ secrets.DEPLOY_SSH_HOST }}
+      SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+      SSH_HOST_KEY: ${{ secrets.DEPLOY_SSH_HOST_KEY }}
+      DEPLOY_REMOTE_PATH: ${{ secrets.DEPLOY_REMOTE_PATH }}

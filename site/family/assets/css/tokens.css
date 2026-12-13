@@ -1,0 +1,47 @@
+/*
+ * The palette of the all-inkl tools: continuous listing paper, white and green in turn, printed in three inks. The same
+ * file for the hub and the four sites. assets/css/tokens.css of a site is a symbolic link to it, because
+ * shared/check.sh looks for it there. It compares the accent with the --primary-* values.
+ */
+:root {
+  --poc-page: #fdfefd; /* behind everything */
+  --poc-inset: #e4f1e6; /* the green band of the paper: set-in blocks, hover */
+  --poc-raised: #f2f9f3; /* buttons on code */
+  --poc-line: #b4cdb9; /* hairlines */
+  --poc-ink: #17241c; /* text */
+  --poc-muted: #46594c; /* captions and labels */
+  --poc-accent: #8a1b5e; /* links and the main button */
+  --primary-hue: 324deg;
+  --primary-saturation: 67%;
+  --primary-lightness: 32%;
+  --poc-accent-strong: #6a1147; /* the main button under the pointer */
+  --poc-on-accent: #ffffff; /* text on the accent */
+  --poc-focus: #8a1b5e; /* the focus outline */
+  --poc-radius: 0.25rem;
+
+  /* The fields of a DNS record, in every notation the sites show: the zone, the name, the type, the data. */
+  --fam-zone: #17643a;
+  --fam-name: #8a1b5e;
+  --fam-type: #1b4c9e;
+  --fam-data: #6b4e00;
+}
+.dark {
+  --poc-page: #121c17;
+  --poc-inset: #1c2b23;
+  --poc-raised: #26382e;
+  --poc-line: #3d5548;
+  --poc-ink: #e2ede5;
+  --poc-muted: #a3b8aa;
+  --poc-accent: #f0a3cc;
+  --primary-hue: 328deg;
+  --primary-saturation: 72%;
+  --primary-lightness: 79%;
+  --poc-accent-strong: #f8c6e0;
+  --poc-on-accent: #3a0a26;
+  --poc-focus: #f0a3cc;
+
+  --fam-zone: #8fd3a5;
+  --fam-name: #f0a3cc;
+  --fam-type: #a6c4ff;
+  --fam-data: #e3c76a;
+}

@@ -1,0 +1,6 @@
+{{- /* The description of a page. One without gets the start of its text; docs/seo.html warns about those. */ -}}
+{{- $description := .Description -}}
+{{- if and (not $description) .IsHome }}{{ $description = site.Params.description }}{{ end -}}
+{{- if not $description }}{{ $description = .Summary | plainify | htmlUnescape | strings.TrimSpace | truncate 155 }}{{ end -}}
+{{- $description = $description | plainify | htmlUnescape | strings.TrimSpace -}}
+{{- return $description -}}

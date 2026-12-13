@@ -1,0 +1,6 @@
+{{- /* The release the current version documents, such as 1.0.2; for next, the latest release. */ -}}
+{{- $name := site.Version.Name -}}
+{{- $patch := "" -}}
+{{- range hugo.Data.versions }}{{ if eq .name $name }}{{ $patch = .patch }}{{ end }}{{ end -}}
+{{- if not $patch }}{{ $patch = (index hugo.Data.versions 0).patch }}{{ end -}}
+{{- return $patch -}}

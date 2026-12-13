@@ -1,0 +1,15 @@
+{{- /*
+  The address of a page given by its path ("/docs/install"), in the version being read. A page that only the latest
+  version has, such as /security, is found at the root of the site. Anything else is returned as it is.
+*/ -}}
+{{- $link := . -}}
+{{- if strings.HasPrefix $link "/" -}}
+  {{- $parts := split $link "#" -}}
+  {{- $fragment := cond (gt (len $parts) 1) (printf "#%s" (index $parts 1)) "" -}}
+  {{- with or (site.GetPage (index $parts 0)) (partial "docs/latest-page.html" (index $parts 0)) -}}
+    {{- $link = printf "%s%s" .RelPermalink $fragment -}}
+  {{- else -}}
+    {{- $link = relURL (strings.TrimPrefix "/" $link) -}}
+  {{- end -}}
+{{- end -}}
+{{- return $link -}}

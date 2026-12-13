@@ -1,0 +1,43 @@
+{{- /*
+  The absolute address of a link in a page's Markdown source (page, link), as the page itself resolves it. A page of this
+  site is given by its .md, where it has one. An address with a scheme and an anchor of the same page stay as they are.
+*/ -}}
+{{- $page := .page -}}
+{{- $link := .link -}}
+{{- if not (findRE `^(?:[A-Za-z][A-Za-z0-9+.-]*:|//|[?#])` $link 1) -}}
+  {{- $path := index (findRE `^[^?#]*` $link 1) 0 -}}
+  {{- $rest := strings.TrimPrefix $path $link -}}
+  {{- $root := $page.Site.Home }}{{ range hugo.Sites }}{{ if .Version.IsDefault }}{{ $root = .Home }}{{ end }}{{ end -}}
+  {{- $target := false -}}
+  {{- $full := $path -}}
+  {{- if strings.HasPrefix $path "/" -}}
+    {{- $target = or ($page.Site.GetPage (strings.TrimSuffix ".md" $path)) (partial "docs/latest-page.html" $path) -}}
+    {{- if not (and (ne $root.RelPermalink "/") (strings.HasPrefix $path $root.RelPermalink)) -}}
+      {{- $full = printf "%s%s" $root.RelPermalink (strings.TrimPrefix "/" $path) -}}
+    {{- end -}}
+  {{- else if and (strings.HasSuffix $path ".md") $page.File -}}
+    {{- $target = $page.Site.GetPage (path.Join "/" $page.File.Dir (strings.TrimSuffix ".md" $path)) -}}
+  {{- end -}}
+  {{- if not (strings.HasPrefix $path "/") -}}
+    {{- $full = path.Join $page.RelPermalink $path -}}
+    {{- if strings.HasSuffix $path "/" }}{{ $full = printf "%s/" (strings.TrimSuffix "/" $full) }}{{ end -}}
+  {{- end -}}
+  {{- /* An address, not the path of a page: /v1.0/docs/x/ or /kasapi/docs/x/. The root, which is the start of all, last.
+       next has no address in the built site. */ -}}
+  {{- $homes := slice -}}
+  {{- range hugo.Sites }}{{ if and .Home.RelPermalink (not .Version.IsDefault) }}{{ $homes = $homes | append .Home }}{{ end }}{{ end -}}
+  {{- range append $root $homes -}}
+    {{- if and (not $target) (strings.HasPrefix (printf "%s/" (strings.TrimSuffix "/" $full)) .RelPermalink) -}}
+      {{- $target = .Site.GetPage (printf "/%s" (strings.Trim (strings.TrimPrefix (strings.TrimSuffix "/" .RelPermalink) $full) "/")) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $target -}}
+    {{- $link = $target.Permalink -}}
+    {{- with $target.OutputFormats.Get "markdown" }}{{ $link = .Permalink }}{{ end -}}
+  {{- else -}}
+    {{- $link = printf "%s%s" (strings.TrimSuffix $root.RelPermalink $root.Permalink) $full -}}
+    {{- if not (strings.HasPrefix $path "/") }}{{ with $page.Resources.Get $path }}{{ $link = .Permalink }}{{ end }}{{ end -}}
+  {{- end -}}
+  {{- $link = printf "%s%s" $link $rest -}}
+{{- end -}}
+{{- return $link -}}

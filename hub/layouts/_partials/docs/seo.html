@@ -1,0 +1,33 @@
+{{- /*
+  Canonical link, Open Graph and JSON-LD of the hub. It replaces the shared file, which describes one software with
+  versions: this page is about four, and lists them.
+*/ -}}
+{{- $description := site.Params.description -}}
+{{- $title := site.Params.seo.homeTitle -}}
+<link rel="canonical" href="{{ .Permalink }}" />
+<meta property="og:site_name" content="{{ site.Title }}" />
+<meta property="og:title" content="{{ $title }}" />
+<meta property="og:description" content="{{ $description }}" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="{{ .Permalink }}" />
+{{- with partial "docs/social-image.html" . }}
+<meta property="og:image" content="{{ .url }}" />
+<meta property="og:image:width" content="{{ .width }}" />
+<meta property="og:image:height" content="{{ .height }}" />
+<meta property="og:image:alt" content="{{ .alt }}" />
+{{- end }}
+<meta name="twitter:card" content="summary_large_image" />
+{{- if .IsHome -}}
+{{- $author := dict "@type" "Person" "name" site.Params.author.name "url" site.Params.author.url -}}
+{{- $items := slice -}}
+{{- range $i, $tool := hugo.Data.family.tools -}}
+  {{- $url := .path | absURL -}}
+  {{- $software := dict "@type" "SoftwareApplication" "@id" (printf "%s#software" $url) "name" (path.Base .repo) "description" .summary "url" $url "applicationCategory" "DeveloperApplication" "offers" (dict "@type" "Offer" "price" "0" "priceCurrency" "EUR") "author" $author -}}
+  {{- $items = $items | append (dict "@type" "ListItem" "position" (add $i 1) "item" $software) -}}
+{{- end -}}
+{{- $graph := slice
+  (dict "@type" "WebSite" "@id" (printf "%s#website" .Permalink) "name" site.Title "description" $description "url" .Permalink "inLanguage" "en" "author" $author)
+  (dict "@type" "ItemList" "name" "Open source tools for the KAS API of all-inkl.com" "itemListElement" $items)
+-}}
+<script type="application/ld+json">{{ dict "@context" "https://schema.org" "@graph" $graph | jsonify | safeJS }}</script>
+{{- end -}}

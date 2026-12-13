@@ -1,0 +1,132 @@
+# Site configuration of https://allinkl.johanneskueber.com/kasapi/. Build: `hugo --minify` in this directory, check:
+# shared/check.sh. The start page of the domain is another site, ../hub/. What the four tools have in common is family/.
+
+baseURL: https://allinkl.johanneskueber.com/kasapi/
+locale: en
+title: kasapi
+enableRobotsTXT: true
+enableGitInfo: false
+disableKinds: [taxonomy, term, rss]
+
+# versions:begin (written by shared/versions.py, do not edit)
+defaultContentVersion: v1.0 # the latest release, at the root of the site
+versions:
+  v1.0: { weight: 1 }
+  next: { weight: 1000 }
+# versions:end
+
+outputs:
+  home: [html, llms]
+  section: [html, markdown]
+  page: [html, markdown]
+
+module:
+  # Hextra v0.13.0, commit adf732f8d97cb8e149d4aba232a449d41cd9e38c. Pinned in go.mod and go.sum, vendored in _vendor/,
+  # so a build needs no network.
+  imports:
+    - path: github.com/imfing/hextra
+  mounts:
+    # version-mounts:begin (written by shared/versions.py, do not edit)
+    - { source: content, target: content, files: ["! releases/**", "! versions.md"], sites: { matrix: { versions: [next] } } }
+    - { source: versions/v1.0/content, target: content, sites: { matrix: { versions: [v1.0] } } }
+    - { source: content/versions.md, target: content/versions.md, sites: { matrix: { versions: [v1.0] } } }
+    # version-mounts:end
+    # shared/ is what every docs site has (shared/README.md), family/ what the four tools for all-inkl.com share on top of
+    # it (family/README.md). The site's own files win over family/, and family/ over shared/, so the order matters: of
+    # two mounts Hugo takes the first for layouts and the last for assets.
+    - { source: layouts, target: layouts }
+    - { source: family/layouts, target: layouts }
+    - { source: shared/layouts, target: layouts }
+    - { source: shared/assets, target: assets }
+    - { source: family/assets, target: assets }
+    - { source: assets, target: assets }
+    - { source: static, target: static }
+    - { source: family/static, target: static }
+    - { source: family/icons/kasapi, target: static }
+    - { source: family/data/family.yaml, target: data/family.yaml }
+    - { source: shared/licenses, target: static/licenses }
+    - { source: shared/assets/vendor/flexsearch/LICENSE, target: static/licenses/flexsearch-Apache-2.0.txt }
+    - { source: versions/versions.json, target: data/versions.json }
+    - { source: ../LICENSE, target: static/licenses/LICENSE.txt }
+
+markup:
+  goldmark:
+    renderer:
+      unsafe: true
+  highlight:
+    noClasses: false
+
+menu:
+  main:
+    - { name: Docs, pageRef: /docs, weight: 1 }
+    - { name: Search, weight: 8, params: { type: search } }
+    - { name: GitHub, weight: 9, url: "https://github.com/johnnycube/kasapi", params: { icon: github } }
+  footer:
+    - { name: Docs, pageRef: /docs, weight: 1 }
+    - { name: Versions, pageRef: /versions, weight: 2 }
+    - { name: Source on GitHub, url: "https://github.com/johnnycube/kasapi", weight: 3 }
+    - { name: Licenses, pageRef: /licences, weight: 4 }
+
+params:
+  # Meta description of the home page and the project's description in the structured data: 80 to 160 characters.
+  description: kasapi is a Go client for the KAS API of all-inkl.com with a command line, kascli, for DNS records, mailboxes, subdomains and certificates.
+  repoURL: https://github.com/johnnycube/kasapi
+  # The notes of a release, with {version} for 1.2.3; linked from /versions/.
+  releaseURL: https://github.com/johnnycube/kasapi/releases/tag/v{version}
+  imprintURL: https://johanneskueber.com/imprint/
+  author: { name: Johannes Küber, url: "https://johanneskueber.com/" }
+
+  seo: # documented in shared/layouts/_partials/docs/seo.html and social-image.html
+    homeTitle: kasapi – Go client and command line for the all-inkl API
+    cardTitle: A Go client and a command line for the KAS API
+    type: SoftwareApplication
+    # One or two paragraphs for /llms.txt: what it is, for whom, what it needs. Facts only.
+    summary: |
+      kasapi is a Go package for the KAS API, the SOAP interface of the hosting provider all-inkl.com. It wraps the
+      API in typed services for DNS records, mailboxes and forwards, mailing lists, domains and subdomains, TLS
+      certificates, FTP and network drive users, directory protection, MySQL databases, cronjobs, dynamic DNS users,
+      subaccounts and statistics, and runs every other action through one generic call. It handles the login, the
+      session and the flood protection of the API. The package uses the Go standard library only.
+
+      kascli is the command line in the same repository: kubectl-style verbs, one context per account, output as a
+      table, JSON or YAML. Both need a KAS login. The API cannot request a Let's Encrypt certificate and cannot order a
+      domain through a typed method. The project is unofficial and not affiliated with all-inkl.com.
+    software:
+      codeRepository: https://github.com/johnnycube/kasapi
+      license: https://spdx.org/licenses/Apache-2.0.html
+      applicationCategory: DeveloperApplication
+      operatingSystem: Linux, macOS, Windows
+      downloadUrl: https://github.com/johnnycube/kasapi/releases
+    card: { base: og/card-kasapi.png, font: og/title.ttf, color: "#17241c", x: 80, y: 190, size: 66 }
+
+  # The site's place among the tools for all-inkl.com: hub, kasapi, terraform, cert-manager or external-dns.
+  family: { tool: kasapi }
+
+  navbar:
+    displayTitle: true
+    displayLogo: true
+    logo: { path: favicon.svg, width: 24, height: 24 }
+  page:
+    width: normal
+    contextMenu: { enable: false } # its menu links to outside chat services
+  theme:
+    default: system
+    displayToggle: true
+  footer:
+    enable: true
+    displayCopyright: false
+    displayPoweredBy: false
+    text: kasapi is licensed under the [Apache License 2.0](/licenses/LICENSE.txt).
+  search:
+    enable: true
+    type: flexsearch
+    flexsearch: { version: "0.8.143", js: vendor/flexsearch/flexsearch.bundle.min.js, index: content, tokenize: forward }
+  icons:
+    remote: { enable: false } # would be downloaded during the build
+  externalLinkDecoration: true
+  editURL: { enable: false }
+  displayUpdatedDate: false
+  highlight:
+    copy: { enable: true, display: always }
+  imageZoom: { enable: false }
+  comments: { enable: false }

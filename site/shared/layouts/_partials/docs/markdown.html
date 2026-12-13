@@ -1,0 +1,40 @@
+{{- /*
+  A page as Markdown (page.markdown.md, section.markdown.md, versions.markdown.md): title, description, the release it
+  documents, its address, and its text with the shortcodes rendered by their Markdown variants (_shortcodes/*.markdown.md,
+  where there is one). A .md file lies at another address than its page, and is read outside the site, so every link in
+  the text becomes absolute: to the .md of a page of this site, in the version being read, or to the file it names.
+  Code is left alone.
+*/ -}}
+{{- $text := trim (string .RenderShortcodes) "\n" -}}
+{{- /* Set code aside: fenced blocks, then spans. \x60 is the backtick. */ -}}
+{{- $fence := `^[ \t>]*(?:[-*+][ \t]+|\d+[.)][ \t]+)?` -}}
+{{- $pattern := printf `(?ms)%s\x60{4,}.*?^[ \t>]*\x60{4,}[ \t]*$|%s\x60{3}.*?^[ \t>]*\x60{3}[ \t]*$|%s~{3,}.*?^[ \t>]*~{3,}[ \t]*$|\x60\x60[^\x60].*?\x60\x60|\x60[^\x60\n]+(?:\n[^\x60\n]+)*\x60` $fence $fence $fence -}}
+{{- $code := slice -}}
+{{- range findRE $pattern $text -}}
+  {{- $text = strings.Replace $text . (printf "%d" (len $code)) 1 -}}
+  {{- $code = $code | append . -}}
+{{- end -}}
+{{- /* [text](address), [label]: address, and href and src of HTML. */ -}}
+{{- range slice
+  `(\]\(<?)([^()\s<>]+(?:\([^()\s<>]*\)[^()\s<>]*)*)([)>\s])`
+  `(?m)(^ {0,3}\[[^\]\n^][^\]\n]*\]:[ \t]*<?)([^\s<>]+)(>|[ \t]|$)`
+  `(?i)(\s(?:href|src)=["']?)([^\s"'<>]+)(["'\s>])`
+-}}
+  {{- range findRESubmatch . $text -}}
+    {{- $address := partial "docs/markdown-link.html" (dict "page" $ "link" (index . 2)) -}}
+    {{- if ne $address (index . 2) -}}
+      {{- $text = strings.Replace $text (index . 0) (printf "%s%s%s" (index . 1) $address (index . 3)) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range $i, $_ := $code -}}
+  {{- $text = strings.Replace $text (printf "%d" $i) . 1 -}}
+{{- end -}}
+{{- $lines := slice (printf "# %s" .Title) -}}
+{{- with .Description }}{{ $lines = $lines | append (printf "> %s" .) }}{{ end -}}
+{{- /* Release notes and the list of versions are about no version in particular. */ -}}
+{{- $address := .Permalink -}}
+{{- if not (or (eq .Section "releases") (eq .Layout "versions")) -}}
+  {{- $address = printf "%s %s · %s" site.Title (partial "docs/release.html" .) $address -}}
+{{- end -}}
+{{- return printf "%s\n" (delimit (append $text (append $address $lines)) "\n\n") -}}

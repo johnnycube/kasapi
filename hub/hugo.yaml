@@ -1,0 +1,66 @@
+# Site configuration of https://allinkl.johanneskueber.com/, the start page in front of the four tools for all-inkl.com.
+# One page, no versions, no docs. Everything but that page comes from ../site: the theme, the shared parts and the
+# family's look, so there is no second copy to keep up to date. Build: `hugo --minify` in this directory, check:
+# ./check.sh.
+
+baseURL: https://allinkl.johanneskueber.com/
+locale: en
+title: all-inkl tools
+enableRobotsTXT: true
+enableGitInfo: false
+disableKinds: [taxonomy, term, rss, section]
+
+# Hextra is mounted and not imported: an import would need a go.mod and a _vendor/ of its own here. So this is the one
+# setting of the theme's hugo.toml that the page needs.
+outputFormats:
+  llms: { baseName: llms, mediaType: text/plain, isPlainText: true }
+outputs:
+  home: [html, llms]
+
+module:
+  mounts:
+    # Of two mounts Hugo takes the first for layouts and the last for assets: the hub's own files win over family/, that
+    # over shared/, and that over the theme.
+    - { source: content, target: content }
+    - { source: layouts, target: layouts }
+    - { source: ../site/family/layouts, target: layouts }
+    - { source: ../site/shared/layouts, target: layouts }
+    - { source: ../site/_vendor/github.com/imfing/hextra/layouts, target: layouts }
+    - { source: ../site/_vendor/github.com/imfing/hextra/assets, target: assets }
+    - { source: ../site/shared/assets, target: assets }
+    - { source: ../site/family/assets, target: assets }
+    - { source: assets, target: assets }
+    - { source: ../site/family/static, target: static }
+    - { source: ../site/family/icons/hub, target: static }
+    - { source: ../site/shared/licenses, target: static/licenses }
+    - { source: ../LICENSE, target: static/licenses/LICENSE.txt }
+    - { source: ../site/family/data/family.yaml, target: data/family.yaml }
+    - { source: ../site/_vendor/github.com/imfing/hextra/data, target: data }
+    - { source: ../site/_vendor/github.com/imfing/hextra/i18n, target: i18n }
+
+menu:
+  footer:
+    - { name: Source on GitHub, url: "https://github.com/johnnycube/kasapi/tree/main/hub", weight: 1 }
+    - { name: Licenses, url: /kasapi/licences/, weight: 2 }
+
+params:
+  description: Four open source tools for the KAS API of all-inkl.com, from the shell, Go, Terraform, OpenTofu, cert-manager and external-dns.
+  imprintURL: https://johanneskueber.com/imprint/
+  author: { name: Johannes Küber, url: "https://johanneskueber.com/" }
+  seo:
+    homeTitle: all-inkl API tools – CLI, Terraform, cert-manager, external-dns
+    cardTitle: One DNS record at all-inkl.com, four ways to write it
+    card: { base: og/card-hub.png, font: og/title.ttf, color: "#17241c", x: 80, y: 190, size: 66 }
+  family: { tool: hub }
+
+  theme:
+    default: system
+    displayToggle: true
+  footer:
+    enable: true
+    displayCopyright: false
+    displayPoweredBy: false
+    text: Free software under open source licenses, by [Johannes Küber](https://johanneskueber.com/).
+  search: { enable: false }
+  icons:
+    remote: { enable: false } # would be downloaded during the build

@@ -1,0 +1,137 @@
+/*
+ * Parts every one of the docs sites has, whatever it looks like. Colours come from the site's assets/css/tokens.css.
+ * The same file in every repository: see shared/README.md.
+ */
+
+/* The version picker */
+.docs-version {
+  font-size: 0.8125rem;
+  margin-inline-end: auto;
+  position: relative;
+}
+/* The theme pushes everything after the logo to the right; here the picker stays beside the logo. */
+.hextra-nav-container nav > a:first-child {
+  margin-inline-end: 0.25rem;
+}
+.docs-version summary {
+  align-items: center;
+  border: 1px solid var(--poc-line);
+  border-radius: var(--poc-radius);
+  color: var(--poc-ink);
+  cursor: pointer;
+  display: flex;
+  font-family: var(--hx-font-mono);
+  gap: 0.375rem;
+  line-height: 1;
+  list-style: none;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  white-space: nowrap;
+}
+.docs-version summary::-webkit-details-marker {
+  display: none;
+}
+.docs-version summary:hover,
+.docs-version[open] summary {
+  background-color: var(--poc-inset);
+}
+.docs-version[open] summary svg {
+  transform: rotate(180deg);
+}
+.docs-version-old summary {
+  border-style: dashed;
+  border-color: var(--poc-muted);
+}
+.docs-version ul {
+  background-color: var(--poc-page);
+  border: 1px solid var(--poc-line);
+  border-radius: var(--poc-radius);
+  inset-block-start: calc(100% + 0.375rem);
+  inset-inline-start: 0;
+  max-height: min(24rem, 70vh);
+  min-width: 12rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+  position: absolute;
+  z-index: 30;
+}
+/* On a phone the list hangs from the navbar instead, between the window's edges: beside a wide logo it would reach over
+   the right one. */
+@media (max-width: 30rem) {
+  .docs-version {
+    position: static;
+  }
+  .docs-version ul {
+    inset-block-start: calc(100% - 0.375rem);
+    inset-inline: 1rem;
+  }
+}
+.docs-version li a {
+  align-items: baseline;
+  border-radius: calc(var(--poc-radius) / 2);
+  color: var(--poc-ink);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.4375rem 0.625rem;
+}
+.docs-version li a:hover {
+  background-color: var(--poc-inset);
+}
+.docs-version li a[aria-current] {
+  font-weight: 600;
+}
+.docs-version li a[aria-current] > span:first-child::before {
+  content: "\2713\00a0";
+  content: "\2713\00a0" / "";
+}
+.docs-version-note {
+  color: var(--poc-muted);
+  font-weight: 400;
+}
+.docs-version-all {
+  border-top: 1px solid var(--poc-line);
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
+}
+
+/* A code block. custom.css keeps room for the copy button with a padding on the code. As an inline element around lines
+   that are blocks, the code would put that padding on a line of its own: an empty last line. As a block as wide as its
+   longest line it does not, and the room is there when the block is scrolled to its end. */
+.hextra-code-block pre > code {
+  display: block;
+  min-width: 100%;
+  width: max-content;
+}
+
+/* The table of /versions/: on a phone its short words stay whole. */
+.content .docs-versions :is(th, td) {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* The notice on every page of a version that is not the latest */
+.docs-notice {
+  border: 1px solid var(--poc-line);
+  border-inline-start: 3px solid var(--poc-muted);
+  border-radius: var(--poc-radius);
+  color: var(--poc-ink);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  margin-block: 0.5rem 1.25rem;
+  padding: 0.625rem 0.875rem;
+}
+.docs-notice a {
+  color: var(--poc-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.docs-sr {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}

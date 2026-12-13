@@ -1,0 +1,83 @@
+{{- /*
+  The start page of the domain: one record, four ways. Two groups of radio buttons choose the record and the tool, and
+  CSS shows the one snippet that belongs to both, so the page needs no script. A browser without :has() shows all of
+  them, one below the other. The records and the snippets are ../site/family/data/family.yaml, the other words
+  content/_index.md.
+*/ -}}
+{{ define "main" }}
+  {{- .Store.Set "enableFooterSwitches" true }}
+  {{- $family := hugo.Data.family }}
+  <main id="content" class="fam-home hub">
+    <section class="hub-ways" aria-label="One record, four ways">
+      <header class="fam-head">
+        <h1>{{ partial "family/name.html" (htmlEscape .Params.statement) }}</h1>
+        <p class="fam-lead">{{ partial "family/name.html" (.Params.lead | markdownify) }}</p>
+      </header>
+      <div class="hub-choices">
+        <fieldset class="hub-records">
+          <legend>A record in the zone <span class="fam-f fam-f-z">{{ $family.zone }}</span></legend>
+          {{- range $i, $record := $family.records }}
+          <label>
+            <input type="radio" name="record" id="record-{{ .id }}"{{ if eq $i 0 }} checked{{ end }} />
+            <span class="hub-use">{{ .use }}</span>
+            <span class="fam-line-record">{{ partial "family/record.html" . }}</span>
+          </label>
+          {{- end }}
+        </fieldset>
+        <fieldset class="hub-tools">
+          <legend>written with</legend>
+          {{- range $i, $tool := $family.tools }}
+          <label>
+            <input type="radio" name="tool" id="tool-{{ .id }}"{{ if eq $i 0 }} checked{{ end }} />
+            {{ partial "family/mark.html" .id }}<span>{{ .way }}</span>
+          </label>
+          {{- end }}
+        </fieldset>
+      </div>
+      <div class="hub-panels">
+        {{- $show := slice }}
+        {{- range $record := $family.records }}{{ range $tool := $family.tools }}
+        {{- $id := printf "way-%s-%s" $record.id $tool.id }}
+        {{- $show = $show | append (printf `.hub-ways:has(#record-%s:checked):has(#tool-%s:checked) #%s` $record.id $tool.id $id) }}
+        <div class="hub-panel" id="{{ $id }}">
+          {{ partial "family/way.html" (dict "tool" $tool "record" $record "link" true) }}
+        </div>
+        {{- end }}{{ end }}
+      </div>
+      {{- /*
+        On a wide window all panels lie in one cell of a grid and one is visible: the cell is as high as the longest
+        snippet, and nothing below it moves when the choice changes. On a narrow one that would leave a hole, so the
+        others take no room.
+      */}}
+      <style>
+        @supports selector(:has(a)) {
+          .hub-panels { display: grid; grid-template-columns: minmax(0, 1fr) }
+          .hub-panel { grid-area: 1 / 1; margin: 0 !important; visibility: hidden }
+          @media (width < 60rem) { .hub-panel { display: none } }
+          {{ delimit $show "," | safeCSS }} { display: block; visibility: visible }
+        }
+      </style>
+    </section>
+
+    <section class="hub-needs" aria-labelledby="which">
+      <h2 id="which">Which one do I need?</h2>
+      <table>
+        <thead><tr><th scope="col">You want</th><th scope="col">Take</th><th scope="col">What it does not do</th></tr></thead>
+        <tbody>
+          {{- range .Params.needs }}
+          {{- $tool := index (where $family.tools "id" .tool) 0 }}
+          <tr>
+            <th scope="row">{{ .want }}</th>
+            <td><a href="{{ $tool.path }}">{{ .use }}</a></td>
+            <td>{{ .not | markdownify }}</td>
+          </tr>
+          {{- end }}
+        </tbody>
+      </table>
+    </section>
+
+    <div class="content fam-body">
+      {{ .Content }}
+    </div>
+  </main>
+{{ end }}

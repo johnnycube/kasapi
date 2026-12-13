@@ -1,0 +1,134 @@
+# The four tools, and the DNS records the hub and the start pages show in every notation.
+#
+# In `code`, [[z:…]], [[n:…]], [[t:…]] and [[d:…]] mark the zone, the name, the type and the data of the record; they get
+# the same color everywhere. `text` is inline Markdown. A way without `code` says why the tool is the wrong one.
+# `summary` is the text of a link and a description in llms.txt and the JSON-LD: it has to stand alone, with the name of
+# the tool and all-inkl.com in it, and has no period.
+# The snippets are the syntax of the released versions: change them here when a release changes them, then copy
+# family/ to the other repositories (sync.sh).
+
+hub: { name: all-inkl tools, path: / }
+
+zone: example.org
+
+records:
+  - { id: web, name: www, type: CNAME, data: example.org., use: A name for a website }
+  - { id: cert, name: _acme-challenge, type: TXT, data: gfj9Xq...Rg85nM, use: Proof for a wildcard certificate }
+
+tools:
+  - id: kasapi
+    name: kasapi
+    way: kascli
+    title: A command in your shell
+    path: /kasapi/
+    repo: https://github.com/johnnycube/kasapi
+    summary: Go client for the KAS API of all-inkl.com, with the command line kascli
+    web:
+      code: |
+        $ kascli create dnsrecord \
+            --zone [[z:example.org]] \
+            --name [[n:www]] \
+            --type [[t:CNAME]] \
+            --data [[d:example.org.]]
+        dnsrecord/1005 created
+      text: >-
+        One command, one record, now. `kascli` is for changes by hand and for scripts; the Go package behind it is for
+        your own program. Nothing remembers the record afterwards.
+    cert:
+      code: |
+        $ kascli create dnsrecord \
+            --zone [[z:example.org]] \
+            --name [[n:_acme-challenge]] \
+            --type [[t:TXT]] \
+            --data [[d:gfj9Xq...Rg85nM]]
+        dnsrecord/1006 created
+      text: >-
+        An ACME client gives you the value, its hook can run this command, and `kascli delete dnsrecord 1006` cleans up
+        when the certificate is there.
+
+  - id: terraform
+    name: Terraform
+    way: Terraform, OpenTofu
+    title: A resource in HCL
+    path: /terraform/
+    repo: https://github.com/johnnycube/terraform-provider-allinkl
+    summary: Terraform and OpenTofu provider for all-inkl.com
+    web:
+      code: |
+        resource "allinkl_dns_record" "www" {
+          zone = "[[z:example.org]]"
+          name = "[[n:www]]"
+          type = "[[t:CNAME]]"
+          data = "[[d:example.org.]]"
+        }
+      text: >-
+        The record is a block in a file under version control. `terraform plan` or `tofu plan` shows a change before it
+        is made, and shows when somebody changed the record in the panel.
+    cert:
+      code: |
+        resource "allinkl_dns_record" "challenge" {
+          zone = "[[z:example.org]]"
+          name = "[[n:_acme-challenge]]"
+          type = "[[t:TXT]]"
+          data = "[[d:gfj9Xq...Rg85nM]]"
+        }
+      text: >-
+        It works, but the value is a new one for every certificate, so this record does not sit still in a file. Use it
+        for TXT records that stay, such as SPF and DMARC.
+
+  - id: cert-manager
+    name: cert-manager
+    way: cert-manager
+    title: A Certificate in Kubernetes
+    path: /cert-manager/
+    repo: https://github.com/johnnycube/cert-manager-webhook-all-inkl
+    summary: cert-manager webhook for DNS-01 challenges at all-inkl.com
+    web:
+      text: >-
+        Not with this tool. The webhook writes one kind of record, the TXT record that proves to Let's Encrypt that a
+        name is yours, and removes it afterwards. Choose that record to see how.
+    cert:
+      code: |
+        apiVersion: cert-manager.io/v1
+        kind: Certificate
+        metadata:
+          name: wildcard-example-org
+        spec:
+          secretName: wildcard-example-org-tls
+          dnsNames:
+            - "*.[[z:example.org]]"
+          issuerRef:
+            name: allinkl-issuer
+            kind: ClusterIssuer
+      text: >-
+        You ask for a certificate and never see the record. cert-manager gets the value from Let's Encrypt, the webhook
+        writes [[n:_acme-challenge]] as [[t:TXT]] at all-inkl.com and deletes it after the check. Renewals go the same way.
+
+  - id: external-dns
+    name: external-dns
+    way: external-dns
+    title: An annotation in Kubernetes
+    path: /external-dns/
+    repo: https://github.com/johnnycube/external-dns-webhook-all-inkl
+    summary: external-dns webhook provider for all-inkl.com
+    web:
+      code: |
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: website
+          annotations:
+            external-dns.kubernetes.io/hostname: [[n:www]].[[z:example.org]]
+            external-dns.kubernetes.io/target: [[d:example.org]]
+        spec:
+          type: LoadBalancer
+          selector: { app: website }
+          ports: [{ port: 443 }]
+      text: >-
+        The record follows the Service. external-dns makes a target that is a name a [[t:CNAME]]. Without the `target`
+        line it takes what the load balancer reports: an A or AAAA record for an address, a [[t:CNAME]] for a host name.
+        Before external-dns 0.22 the prefix was `external-dns.alpha.kubernetes.io/`.
+    cert:
+      text: >-
+        Not with this tool. external-dns makes records from the Services, Ingresses and routes of a cluster, and none
+        of them knows the value Let's Encrypt asks for. Use cert-manager for certificates; both can run side by side.

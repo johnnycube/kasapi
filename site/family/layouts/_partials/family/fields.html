@@ -1,0 +1,3 @@
+{{- /* Escapes a snippet or a text of data/family.yaml and turns its [[n:www]] marks into colored spans. */ -}}
+{{- $html := replaceRE `\[\[([zntd]):(.*?)\]\]` `<span class="fam-f fam-f-$1">$2</span>` . -}}
+{{- return safeHTML $html -}}

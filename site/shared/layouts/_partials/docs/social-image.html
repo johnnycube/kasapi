@@ -1,0 +1,28 @@
+{{- /*
+  The picture of a link preview: url, width, height, alt.
+
+  With params.seo.card, every page gets its own: the page's title written on the site's card. Without it, or for the
+  versions that are not the latest, params.images names one picture for all.
+
+  params.seo.card:
+    base    the card without text, a 1200 x 630 PNG under assets/
+    font    the title's font, a TTF under assets/ or static-mounted there too
+    color   of the title
+    x, y    where the title starts; size its size, 64 if left out; width the room it has in pixels
+*/ -}}
+{{- $result := false -}}
+{{- $card := site.Params.seo.card -}}
+{{- if and $card site.Version.IsDefault -}}
+  {{- $base := resources.Get $card.base -}}
+  {{- $font := resources.Get $card.font -}}
+  {{- if or (not $base) (not $font) }}{{ errorf "params.seo.card: base or font not found under assets/" }}{{ end -}}
+  {{- $title := cond .IsHome (site.Params.seo.cardTitle | default site.Params.description) (.LinkTitle | default .Title) -}}
+  {{- $text := images.Text $title (dict "color" $card.color "size" ($card.size | default 64) "linespacing" 12 "x" ($card.x | default 80) "y" ($card.y | default 220) "font" $font) -}}
+  {{- $image := $base | images.Filter $text -}}
+  {{- $result = dict "url" $image.Permalink "width" $image.Width "height" $image.Height "alt" (printf "%s: %s" site.Title $title) -}}
+{{- else -}}
+  {{- with site.Params.images -}}
+    {{- $result = dict "url" (index . 0 | absURL) "alt" site.Title -}}
+  {{- end -}}
+{{- end -}}
+{{- return $result -}}

@@ -1,0 +1,8 @@
+{{- /* Crawlers read only this robots.txt, the one at the root of the host, so it names the sitemaps of all five sites. */ -}}
+User-agent: *
+Allow: /
+
+Sitemap: {{ "sitemap.xml" | absURL }}
+{{- range hugo.Data.family.tools }}
+Sitemap: {{ printf "%ssitemap.xml" .path | absURL }}
+{{- end }}
