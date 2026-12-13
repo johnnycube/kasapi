@@ -1,0 +1,18 @@
+{{- /* https://llmstxt.org: what the four tools are, which one is for what, and where the llms.txt of each one is. */ -}}
+# {{ site.Title }}
+
+> {{ site.Params.description }}
+
+The KAS API is the SOAP interface of the hosting provider all-inkl.com (ALL-INKL.COM – Neue Medien Münnich). The tools are unofficial and not affiliated with it. Each one has its own docs and its own versions.
+
+## Tools
+{{ range hugo.Data.family.tools }}
+- [{{ .name }}]({{ printf "%sllms.txt" .path | absURL }}): {{ .summary }}. Docs: {{ .path | absURL }} Source: {{ .repo }}
+{{- end }}
+
+## Which one for what
+{{ range site.Home.Params.needs }}
+- {{ .want }}: {{ .use }}. {{ .not }}
+{{- end }}
+
+{{ site.Home.RenderShortcodes | strings.TrimSpace }}

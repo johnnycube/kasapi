@@ -1,0 +1,5 @@
+{{- /* params.family.tool, checked: hub, or the id of a tool in data/family.yaml. */ -}}
+{{- $current := "" }}{{ with site.Params.family }}{{ $current = .tool }}{{ end -}}
+{{- $known := slice "hub" }}{{ range hugo.Data.family.tools }}{{ $known = $known | append .id }}{{ end -}}
+{{- if not (in $known $current) }}{{ errorf "hugo.yaml: params.family.tool is %q, wanted one of %s" $current (delimit $known ", ") }}{{ end -}}
+{{- return $current -}}

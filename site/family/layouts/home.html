@@ -1,0 +1,40 @@
+{{- /*
+  The start page of a tool. Its words are content/_index.md:
+
+    statement   what the tool is, in one sentence: the heading
+    lead        one or two sentences below it, inline Markdown
+    actions     list of text and link; the first one is the button
+    record      the id of the record of data/family.yaml that is shown in the tool's notation
+
+  and below the front matter, as Markdown, whatever follows: how to get it running, what it does not do.
+*/ -}}
+{{ define "main" }}
+  {{- $current := partial "family/current.html" . -}}
+  {{- $tool := index (where hugo.Data.family.tools "id" $current) 0 -}}
+  {{- $record := index (where hugo.Data.family.records "id" (.Params.record | default "web")) 0 -}}
+  {{- if not (index $tool $record.id).code }}{{ errorf "family/home.html: family.yaml has no snippet of %s for the record %q; set `record` in content/_index.md to the other one" $current $record.id }}{{ end }}
+  <div class="hx:mx-auto hx:flex hextra-max-page-width">
+    {{- /* The menu of small screens. */}}
+    {{ partial "sidebar.html" (dict "context" . "disableSidebar" true) }}
+    <main id="content" class="fam-home">
+      <div class="fam-top">
+      <header class="fam-head">
+        <h1>{{ partial "family/name.html" (htmlEscape .Params.statement) }}</h1>
+        <p class="fam-lead">{{ partial "family/name.html" (.Params.lead | markdownify) }}</p>
+        <p class="fam-actions">
+          {{- range $i, $action := .Params.actions }}
+          <a{{ if eq $i 0 }} class="fam-button"{{ end }} href="{{ partial "docs/link.html" .link }}">{{ .text }}</a>
+          {{- end }}
+        </p>
+      </header>
+      <section class="fam-shown" aria-label="One record, written with {{ $tool.name }}">
+        <p class="fam-line"><span class="fam-line-label">In the zone <span class="fam-f fam-f-z">{{ hugo.Data.family.zone }}</span></span> <span class="fam-line-record">{{ partial "family/record.html" $record }}</span></p>
+        {{ partial "family/way.html" (dict "tool" $tool "record" $record) }}
+      </section>
+      </div>
+      <div class="content fam-body">
+        {{ .Content }}
+      </div>
+    </main>
+  </div>
+{{ end }}

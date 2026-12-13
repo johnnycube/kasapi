@@ -4,6 +4,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/johnnycube/kasapi.svg)](https://pkg.go.dev/github.com/johnnycube/kasapi)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
+Documentation: <https://allinkl.johanneskueber.com/kasapi/>
+
 A Go client for the all-inkl.com KAS hosting API. The KAS panel is exposed as
 a SOAP service; this package wraps it in typed methods for the resources worth
 automating — DNS records, mailboxes, forwards, mailing lists, domains and

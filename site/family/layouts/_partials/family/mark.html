@@ -1,0 +1,20 @@
+{{- /*
+  The mark of a tool: a zone of four records with the tool's own one set in bold and closed with the dot of a full
+  name. The hub is the dot alone, the root of the DNS. Context: hub or the id of a tool. brand.sh draws the same.
+*/ -}}
+{{- $id := . -}}
+<svg class="fam-mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+  {{- if eq $id "hub" -}}
+  <circle cx="8" cy="8" r="4" />
+  {{- else -}}
+  {{- range $i, $tool := hugo.Data.family.tools -}}
+  {{- $y := mul $i 4 -}}
+  {{- if eq .id $id -}}
+  <rect x="0" y="{{ $y }}" width="11" height="3" /><circle cx="14" cy="{{ add $y 1.5 }}" r="1.75" />
+  {{- else -}}
+  <rect class="fam-mark-dim" x="0" y="{{ add $y 1 }}" width="{{ index (slice 13 9 11 7) $i }}" height="1" />
+  {{- end -}}
+  {{- end -}}
+  {{- end -}}
+</svg>
+{{- /**/ -}}

@@ -1,0 +1,19 @@
+{{- /* https://llmstxt.org: what this is, and the pages as Markdown. About the latest version, at the root of the site; the older ones have none. */ -}}
+# {{ site.Title }}
+
+> {{ site.Params.description }}
+{{ with site.Params.seo.summary }}
+{{ . | strings.TrimSpace }}
+{{ end }}
+This file covers {{ site.Title }} {{ partial "docs/release.html" . }}{{ if site.Version.IsDefault }}, the latest release{{ end }}.{{ with site.Params.repoURL }}{{ if site.Params.sourcePublic | default true }} Source: {{ . }}{{ end }}{{ end }}
+
+## Docs
+{{ range (site.GetPage "/docs").RegularPagesRecursive.ByWeight }}{{ if ne .Params.llms false }}
+- [{{ .Title }}]({{ with .OutputFormats.Get "markdown" }}{{ .Permalink }}{{ else }}{{ .Permalink }}{{ end }}): {{ .Description | plainify }}
+{{- end }}{{ end }}
+{{ with where site.RegularPages "Section" "" }}
+## Project
+{{ range . }}{{ if and (ne .Params.llms false) .Description }}
+- [{{ .Title }}]({{ with .OutputFormats.Get "markdown" }}{{ .Permalink }}{{ else }}{{ .Permalink }}{{ end }}): {{ .Description | plainify }}
+{{- end }}{{ end }}
+{{ end -}}

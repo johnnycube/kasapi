@@ -1,0 +1,2 @@
+{{- /* Keeps all-inkl.com on one line: browsers break a line at the hyphen. Context: a text, as HTML or plain. */ -}}
+{{- return safeHTML (replace . "all-inkl.com" `<span class="fam-nobr">all-inkl.com</span>`) -}}

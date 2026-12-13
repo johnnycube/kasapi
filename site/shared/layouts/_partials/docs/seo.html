@@ -1,0 +1,84 @@
+{{- /*
+  What search engines, link previews and answer engines read: canonical link, Markdown alternate, Open Graph, Twitter
+  card and JSON-LD.
+
+  params.seo in hugo.yaml:
+    homeTitle    the home page's <title>, 60 characters at most
+    type         SoftwareApplication (something people run) or SoftwareSourceCode (a library)
+    software     map merged into the software's JSON-LD: applicationCategory, operatingSystem, programmingLanguage,
+                 license (a URL) and so on, each a text or a list of texts. Only facts; nothing is added here that the
+                 project does not state. `name` replaces the site's title as the name of the software. Hugo hands
+                 params over with lower-case keys, and schema.org's names are case-sensitive, so a name that is not in
+                 $names below is an error: add it there
+  params.author  name and url
+*/ -}}
+{{- $canonical := partial "docs/canonical.html" . -}}
+{{- $description := partial "utils/page-description.html" . | plainify | strings.TrimSpace -}}
+{{- /* A page that search engines list by its own address, also one that only an older version has, and every page of next,
+     which is the latest version soon. */ -}}
+{{- if and (or (eq $canonical .Permalink) (eq site.Version.Name "next")) (not .Description) (not .IsHome) (in (slice "page" "section") .Kind) (not (strings.HasPrefix .Path "/releases/")) -}}
+  {{- warnf "%s has no description (%s)" .Path site.Version.Name -}}
+{{- end -}}
+{{- $title := cond .IsHome (site.Params.seo.homeTitle | default site.Title) (.Params.seoTitle | default .Title) -}}
+<link rel="canonical" href="{{ $canonical }}" />
+{{- with .OutputFormats.Get "markdown" }}
+<link rel="alternate" type="text/markdown" href="{{ .Permalink }}" title="{{ $title }} (Markdown)" />
+{{- end }}
+<meta property="og:site_name" content="{{ site.Title }}" />
+<meta property="og:title" content="{{ $title }}" />
+<meta property="og:description" content="{{ $description }}" />
+<meta property="og:type" content="{{ cond .IsPage "article" "website" }}" />
+<meta property="og:url" content="{{ $canonical }}" />
+{{- $image := partial "docs/social-image.html" . }}
+{{- with $image }}
+<meta property="og:image" content="{{ .url }}" />
+{{- with .width }}
+<meta property="og:image:width" content="{{ . }}" />{{ end }}
+{{- with .height }}
+<meta property="og:image:height" content="{{ . }}" />{{ end }}
+<meta property="og:image:alt" content="{{ .alt }}" />
+{{- end }}
+<meta name="twitter:card" content="{{ cond (ne $image nil) "summary_large_image" "summary" }}" />
+{{- $author := false -}}
+{{- with site.Params.author }}{{ $author = dict "@type" "Person" "name" .name "url" .url }}{{ end -}}
+{{- $root := "" }}{{ range hugo.Sites }}{{ if .Version.IsDefault }}{{ $root = .Home.Permalink }}{{ end }}{{ end -}}
+{{- $software := dict
+  "@type" (site.Params.seo.type | default "SoftwareApplication")
+  "@id" (printf "%s#software" $root)
+  "name" site.Title
+  "description" site.Params.description
+  "url" $root
+-}}
+{{- with $author }}{{ $software = merge $software (dict "author" .) }}{{ end -}}
+{{- $names := slice "name" "alternateName" "applicationCategory" "applicationSubCategory" "applicationSuite" "codeRepository"
+  "downloadUrl" "featureList" "installUrl" "isAccessibleForFree" "keywords" "license" "memoryRequirements" "operatingSystem" "permissions"
+  "processorRequirements" "programmingLanguage" "releaseNotes" "runtimePlatform" "sameAs" "screenshot" "softwareHelp"
+  "softwareRequirements" "storageRequirements" -}}
+{{- range $key, $value := site.Params.seo.software -}}
+  {{- $name := "" }}{{ range $names }}{{ if eq (lower .) (lower $key) }}{{ $name = . }}{{ end }}{{ end -}}
+  {{- if not $name }}{{ errorf "params.seo.software: %q is not in the list of names in docs/seo.html" $key }}{{ end -}}
+  {{- $software = merge $software (dict $name $value) -}}
+{{- end -}}
+{{- $graph := slice -}}
+{{- if .IsHome -}}
+  {{- if eq (index $software "@type") "SoftwareApplication" -}}
+    {{- $software = merge $software (dict "softwareVersion" (partial "docs/release.html" .) "offers" (dict "@type" "Offer" "price" "0" "priceCurrency" "EUR")) -}}
+  {{- else -}}
+    {{- $software = merge $software (dict "version" (partial "docs/release.html" .)) -}}
+  {{- end -}}
+  {{- $graph = slice (dict "@type" "WebSite" "@id" (printf "%s#website" $root) "name" site.Title "url" $root "inLanguage" "en") $software -}}
+{{- else if in (slice "page" "section") .Kind -}}
+  {{- $article := dict "@type" "TechArticle" "headline" $title "description" $description "url" $canonical "inLanguage" "en" "about" (dict "@id" (printf "%s#software" $root)) "isPartOf" (dict "@id" (printf "%s#website" $root)) -}}
+  {{- with $author }}{{ $article = merge $article (dict "author" .) }}{{ end -}}
+  {{- $crumbs := slice -}}
+  {{- $position := 1 -}}
+  {{- range .Ancestors.Reverse -}}
+    {{- $crumbs = $crumbs | append (dict "@type" "ListItem" "position" $position "name" (cond .IsHome site.Title .Title) "item" .Permalink) -}}
+    {{- $position = add $position 1 -}}
+  {{- end -}}
+  {{- $crumbs = $crumbs | append (dict "@type" "ListItem" "position" $position "name" .Title "item" .Permalink) -}}
+  {{- $graph = slice $article (dict "@type" "BreadcrumbList" "itemListElement" $crumbs) -}}
+{{- end -}}
+{{- with $graph }}
+<script type="application/ld+json">{{ dict "@context" "https://schema.org" "@graph" . | jsonify | safeJS }}</script>
+{{- end -}}

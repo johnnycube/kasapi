@@ -1,0 +1,16 @@
+{{- /*
+  The footer: one sentence (params.footer.text, inline Markdown), then menu.footer of hugo.yaml and the imprint, which
+  is the same for every site of johanneskueber.com. role="list" keeps the list a list for every screen reader.
+*/ -}}
+<div class="poc-footer">
+  <p>{{ site.Params.footer.text | markdownify }}</p>
+  <nav aria-label="Footer">
+    <ul role="list">
+      {{- range site.Menus.footer }}
+      {{- $link := .URL }}{{ with .PageRef }}{{ $link = partial "docs/link.html" . }}{{ end }}
+      <li><a href="{{ $link }}">{{ .Name }}</a></li>
+      {{- end }}
+      <li><a href="{{ site.Params.imprintURL }}">Imprint</a></li>
+    </ul>
+  </nav>
+</div>

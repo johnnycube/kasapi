@@ -1,0 +1,41 @@
+{{- /*
+  The versions of the docs, newest first, for the page given as context:
+
+  name      v1.0, or next (the docs of the coming release: in `hugo server` only, never in the built site)
+  short     1.0
+  patch     the newest release of that minor, 1.0.2 (versions/versions.json)
+  date      its release date
+  url       this page in that version, or the version's docs where it has no such page. An address that does not exist has
+            a 404 page in every version, so from there it is the docs
+  docs      the first page of that version's docs
+  same      whether url is this page
+  latest    the version at the root of the site
+  current   the version this page belongs to
+*/ -}}
+{{- $page := . -}}
+{{- $released := dict -}}
+{{- range hugo.Data.versions }}{{ $released = merge $released (dict .name .) }}{{ end -}}
+{{- $same := dict -}}
+{{- if ne $page.Kind "404" -}}
+  {{- range $page.Rotate "version" }}{{ $same = merge $same (dict .Site.Version.Name .RelPermalink) }}{{ end -}}
+{{- end -}}
+{{- $versions := slice -}}
+{{- range hugo.Sites -}}
+  {{- $name := .Version.Name -}}
+  {{- if and (eq $name "next") hugo.IsProduction }}{{ continue }}{{ end -}}
+  {{- $info := index $released $name | default dict -}}
+  {{- $target := index $same $name -}}
+  {{- $fallback := "" }}{{ with .GetPage "/docs" }}{{ $fallback = .RelPermalink }}{{ end -}}
+  {{- $versions = $versions | append (dict
+      "name" $name
+      "short" (strings.TrimPrefix "v" $name)
+      "patch" ($info.patch | default "")
+      "date" ($info.date | default "")
+      "url" (or $target $fallback)
+      "docs" $fallback
+      "same" (ne (or $target "") "")
+      "latest" .Version.IsDefault
+      "current" (eq $name $page.Site.Version.Name)
+  ) -}}
+{{- end -}}
+{{- return $versions -}}

@@ -1,0 +1,4 @@
+{{- /* Last in the head: the rules of this site alone, assets/css/tool.css, where a site has some. */ -}}
+{{- with resources.Get "css/tool.css" }}{{ with . | minify | fingerprint }}
+<link href="{{ .RelPermalink }}" rel="stylesheet" integrity="{{ .Data.Integrity }}" />
+{{- end }}{{ end -}}

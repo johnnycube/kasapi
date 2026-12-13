@@ -1,0 +1,21 @@
+{{- /*
+  The footer: the notice that this is not the provider's, the license sentence (params.footer.text, inline Markdown),
+  then menu.footer of hugo.yaml and the imprint.
+*/ -}}
+<div class="fam-footer">
+  <div>
+    <p>Unofficial. These projects are not affiliated with ALL-INKL.COM – Neue Medien Münnich.</p>
+    {{- with site.Params.footer.text }}
+    <p>{{ . | markdownify }}</p>
+    {{- end }}
+  </div>
+  <nav aria-label="Footer">
+    <ul role="list">
+      {{- range site.Menus.footer }}
+      {{- $link := .URL }}{{ with .PageRef }}{{ $link = partial "docs/link.html" . }}{{ end }}
+      <li><a href="{{ $link }}">{{ .Name }}</a></li>
+      {{- end }}
+      <li><a href="{{ site.Params.imprintURL }}">Imprint</a></li>
+    </ul>
+  </nav>
+</div>

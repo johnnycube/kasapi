@@ -1,0 +1,26 @@
+{{- /*
+  Stylesheets after the theme's bundle (which ends with assets/css/custom.css): shared.css, the parts every site has;
+  tokens.css, the site's colours and corners; site.css, where a site has it, its fonts and everything of its own.
+*/ -}}
+{{- range $name := slice "css/shared.css" "css/tokens.css" "css/site.css" -}}
+  {{- with resources.Get $name }}{{ with . | minify | fingerprint }}
+<link href="{{ .RelPermalink }}" rel="stylesheet" integrity="{{ .Data.Integrity }}" />
+  {{- end }}{{ else }}{{ if ne $name "css/site.css" }}{{ errorf "assets/%s is missing" $name }}{{ end }}{{ end -}}
+{{- end }}
+{{- /* The web app manifest. Its colours are the dark --poc-page of tokens.css, so the palette stands in that one file. */ -}}
+{{- $canvas := "" -}}
+{{- with resources.Get "css/tokens.css" -}}
+  {{- with findRESubmatch `\.dark\s*\{[^}]*--poc-page:\s*(#[0-9a-fA-F]{6})` .Content 1 -}}
+    {{- $canvas = upper (index (index . 0) 1) -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $canvas -}}
+  {{- errorf "assets/css/tokens.css: no --poc-page in the .dark block, which the web app manifest needs" -}}
+{{- end -}}
+{{- $icons := slice
+  (dict "src" ("android-chrome-192x192.png" | relURL) "sizes" "192x192" "type" "image/png")
+  (dict "src" ("android-chrome-512x512.png" | relURL) "sizes" "512x512" "type" "image/png")
+-}}
+{{- $manifest := dict "name" site.Title "short_name" site.Title "icons" $icons "theme_color" $canvas "background_color" $canvas "display" "standalone" -}}
+{{- $_ := (resources.FromString "site.webmanifest" (jsonify (dict "indent" "  ") $manifest)).Publish -}}
+<link rel="manifest" href="{{ "site.webmanifest" | relURL }}" />
