@@ -31,6 +31,12 @@ if ! "${run[@]}" hugo --minify --gc --panicOnWarning >"$work/log" 2>&1 || grep -
   exit 1
 fi
 
+# Apache shows 404.html only when .htaccess names it.
+if ! grep -qsx "ErrorDocument 404 /404.html" public/.htaccess || [[ ! -s public/404.html ]]; then
+  echo "   FAIL: public/.htaccess does not name /404.html, or the page is missing"
+  fail=1
+fi
+
 echo "== Nothing from another host"
 mapfile -t files < <(find public -type f \( -name '*.html' -o -name '*.css' -o -name '*.svg' \) | sort)
 if LC_ALL=C grep -oP "(?i)((?<![\\w-])(src|srcset|action)\\s*=\\s*[\"']?|url\\(\\s*[\"']?|@import\\s+[\"']?)(https?:)?//(?!allinkl\\.johanneskueber\\.com)[^\"' >)]+|<link\\b(?![^>]*\\brel=[\"']?canonical)[^>]*?\\bhref\\s*=\\s*[\"']?https?://(?!allinkl\\.johanneskueber\\.com)[^\"' >]+" "${files[@]}"; then

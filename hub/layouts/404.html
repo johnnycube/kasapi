@@ -1,5 +1,6 @@
 {{- /* The page for an address that does not exist, at the root of the host. The shared one speaks of versions. */ -}}
 {{ define "main" }}
+  {{- partialCached "docs/error-document.html" . }}
   <div class="hx:mx-auto hx:flex hextra-max-page-width">
     <main id="content" class="poc-notfound">
       <h1>This page does not exist.</h1>

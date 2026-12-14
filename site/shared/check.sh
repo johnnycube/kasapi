@@ -8,7 +8,7 @@
 # 3. `hugo --minify` without network (unshare -rn, where the system allows it) and with --panicOnWarning: whatever the
 #    theme would download, a page without description and a missing page fail the build. Then once more with next, the
 #    pages of the coming release, into a temporary directory: public/ does not have them, so a mistake in content/ would
-#    only show on the day of the release.
+#    only show on the day of the release. The built site has its error page, and the .htaccess that makes Apache show it.
 # 4. check-hosts.py: no page names a source on another host, in either build.
 # 5. check-links.py: every link and anchor on the site resolves, in every version, in next and in the Markdown of the
 #    pages; title, description, one h1, canonical.
@@ -78,6 +78,11 @@ build production "$PWD/public" "the build"
 # Files beside a page (pictures, data) are published on their own, also for a page that is not rendered.
 if [[ -e public/next ]]; then
   echo "   FAIL: files of the coming release are in the built site, in public/next/"
+  exit 1
+fi
+# Apache shows 404.html only when .htaccess names it, with the path on the host.
+if ! grep -qsx "ErrorDocument 404 ${path:-/}404.html" public/.htaccess || [[ ! -s public/404.html ]]; then
+  echo "   FAIL: public/.htaccess does not name ${path:-/}404.html, or the page is missing"
   exit 1
 fi
 echo "== Build with next, the coming release"

@@ -1,0 +1,7 @@
+{{- /*
+  .htaccess, which makes Apache answer with 404.html where it would send its own bare page: for an address that does not
+  exist (404) and for a directory without a page, such as /css/ (403). One file for the site and all its versions. The
+  path is the one on the host, so a site under a path names its own page.
+*/ -}}
+{{- $page := "404.html" | relURL -}}
+{{- (resources.FromString ".htaccess" (printf "ErrorDocument 403 %[1]s\nErrorDocument 404 %[1]s\n" $page)).Publish -}}

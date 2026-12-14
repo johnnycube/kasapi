@@ -1,5 +1,6 @@
 {{- /* The page for an address that does not exist. The theme's own has no title and none of the site around it. */ -}}
 {{ define "main" }}
+  {{- partialCached "docs/error-document.html" . }}
   <div class="hx:mx-auto hx:flex hextra-max-page-width">
     {{ partial "sidebar.html" (dict "context" . "disableSidebar" true) }}
     <main id="content" class="poc-notfound">

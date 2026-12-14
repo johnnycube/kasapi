@@ -21,6 +21,7 @@ something else overrides it there and leaves this directory alone. That depends 
 | `check.sh` | Builds the site without network, once as it is published and once with the coming release, and checks both; `check-deploy.py`, `check-hosts.py`, `check-links.py` and `a11y-check.mjs` are its parts |
 | `layouts/_partials/docs/` | Version picker and notice, canonical link, JSON-LD, social cards, the Markdown of a page |
 | `layouts/_partials/{head,navbar,navbar-link,sidebar}.html`, `scripts/search.html`, `shortcodes/card.html`, `_markup/render-link.html`, `assets/js/flexsearch.js` | Hextra v0.13.0's files with the changes that the comment at their top names. `layouts/404.html` and `_partials/favicons.html` replace the theme's. Compare them again when the theme is updated |
+| `layouts/404.html`, `_partials/docs/error-document.html` | The page for an address that does not exist, and the `.htaccess` that makes Apache show it. The upload step of the workflow has to keep files that begin with a dot |
 | `layouts/llms.txt`, `*.markdown.md`, `_shortcodes/*.markdown.md` | `/llms.txt`, and every page as Markdown at its address with `.md`, with absolute links |
 | `assets/css/custom.css` | The base look and the accessibility fixes; names no colour and no font |
 | `assets/css/shared.css` | The version picker, the notice on older versions |
