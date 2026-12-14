@@ -16,7 +16,7 @@ GOVULNCHECK_VERSION ?= v1.9.0
 # renovate: datasource=go depName=github.com/google/go-licenses/v2
 GO_LICENSES_VERSION ?= v2.0.1
 # renovate: datasource=go depName=github.com/fleetlint/fleetlint
-FLEETLINT_VERSION   ?= v0.11.0
+FLEETLINT_VERSION   ?= v0.11.1
 # golang.org/x/exp has no release tags, so Renovate cannot bump this
 # pseudo-version; update it by hand from `go list -m golang.org/x/exp@latest`.
 GORELEASE_VERSION   ?= v0.0.0-20261128033645-f63ec7c7eed0
